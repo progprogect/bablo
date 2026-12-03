@@ -6,7 +6,9 @@ import {
   computeEdgeStopsTrigger,
   computeTakeStreakTrigger,
   EDGE_STOPS_REASON,
+  EDGE_STOPS_REASON_NO_DAY_OFF,
   TAKE_STREAK_REASON,
+  TAKE_STREAK_REASON_NO_DAY_OFF,
 } from "./streakDaysOff.js";
 
 const CONFIG = { resetHour: 7, tzOffsetMinutes: 180 };
@@ -98,7 +100,7 @@ test("правило #21: серия по дням пользователя — 
   const dayTwoBlock = buildStreakDayOffBlock(
     new Date("2026-10-06T09:00:00Z"),
     edgeTrigger(days.slice(0, 2), "2026-10-06"),
-    { type: "edge_stops", reason: EDGE_STOPS_REASON },
+    { type: "edge_stops", reason: EDGE_STOPS_REASON, reasonWithoutDayOff: EDGE_STOPS_REASON_NO_DAY_OFF },
     CONFIG,
   );
   // Закрыт сам день 2 и весь день 3; открытие — 08.10 в 07:00 МСК (04:00Z).
@@ -109,7 +111,7 @@ test("правило #21: серия по дням пользователя — 
   const dayFourBlock = buildStreakDayOffBlock(
     new Date("2026-10-08T09:00:00Z"),
     edgeTrigger(days, "2026-10-08"),
-    { type: "edge_stops", reason: EDGE_STOPS_REASON },
+    { type: "edge_stops", reason: EDGE_STOPS_REASON, reasonWithoutDayOff: EDGE_STOPS_REASON_NO_DAY_OFF },
     CONFIG,
   );
   // Закрыт день 4 и весь день 5; открытие — 10.10 в 07:00 МСК.
@@ -129,7 +131,7 @@ test("блок: действует до сброса ПОСЛЕзавтрашн�
   const active = buildStreakDayOffBlock(
     new Date("2026-10-05T12:00:00Z"),
     trigger,
-    { type: "take_streak", reason: TAKE_STREAK_REASON },
+    { type: "take_streak", reason: TAKE_STREAK_REASON, reasonWithoutDayOff: TAKE_STREAK_REASON_NO_DAY_OFF },
     CONFIG,
   );
   assert.ok(active);
@@ -142,7 +144,7 @@ test("блок: действует до сброса ПОСЛЕзавтрашн�
     buildStreakDayOffBlock(
       new Date("2026-10-07T05:00:00Z"),
       trigger,
-      { type: "take_streak", reason: TAKE_STREAK_REASON },
+      { type: "take_streak", reason: TAKE_STREAK_REASON, reasonWithoutDayOff: TAKE_STREAK_REASON_NO_DAY_OFF },
       CONFIG,
     ),
     null,
@@ -151,7 +153,7 @@ test("блок: действует до сброса ПОСЛЕзавтрашн�
 
 test("блок: без срабатывания — null; тексты помещаются в плашку", () => {
   assert.equal(
-    buildStreakDayOffBlock(new Date(), null, { type: "edge_stops", reason: EDGE_STOPS_REASON }, CONFIG),
+    buildStreakDayOffBlock(new Date(), null, { type: "edge_stops", reason: EDGE_STOPS_REASON, reasonWithoutDayOff: EDGE_STOPS_REASON_NO_DAY_OFF }, CONFIG),
     null,
   );
   assert.ok(TAKE_STREAK_REASON.length <= 60);
@@ -180,4 +182,73 @@ test("с даты включения правила работают как об
     computeTakeStreakTrigger([day("2026-11-17", "tp", "tp", "tp"), day("2026-11-18", "tp", "tp")]),
     { dayKey: "2026-11-18" },
   );
+});
+
+// --- Исключение четверга (просьба пользователя от 03.12.2026) ---
+
+const takeBlockConfig = {
+  type: "take_streak" as const,
+  reason: TAKE_STREAK_REASON,
+  reasonWithoutDayOff: TAKE_STREAK_REASON_NO_DAY_OFF,
+};
+const edgeBlockConfig = {
+  type: "edge_stops" as const,
+  reason: EDGE_STOPS_REASON,
+  reasonWithoutDayOff: EDGE_STOPS_REASON_NO_DAY_OFF,
+};
+
+test("четверг: срабатывание в среду закрывает только среду — выходного нет", () => {
+  // 2026-10-07 — среда, её выходной пришёлся бы на четверг 08.10. Блокировка кончается
+  // сбросом 08.10 в 07:00 МСК (04:00Z), а не сутками позже.
+  const block = buildStreakDayOffBlock(
+    new Date("2026-10-07T12:00:00Z"),
+    { dayKey: "2026-10-07" },
+    takeBlockConfig,
+    CONFIG,
+  );
+  assert.ok(block);
+  assert.deepEqual(block.until, new Date("2026-10-08T04:00:00Z"));
+  // Текст не обещает выходного, которого не будет: под причиной идёт таймер до утра.
+  assert.equal(block.reason, TAKE_STREAK_REASON_NO_DAY_OFF);
+  assert.ok(block.reason.length <= 60);
+});
+
+test("четверг: исключение действует для обоих правил — и для стопов на стыке дней", () => {
+  const block = buildStreakDayOffBlock(
+    new Date("2026-10-07T12:00:00Z"),
+    { dayKey: "2026-10-07" },
+    edgeBlockConfig,
+    CONFIG,
+  );
+  assert.ok(block);
+  assert.deepEqual(block.until, new Date("2026-10-08T04:00:00Z"));
+  assert.equal(block.reason, EDGE_STOPS_REASON_NO_DAY_OFF);
+  assert.ok(block.reason.length <= 60);
+});
+
+test("четверг: сам четверг правило закрывает как обычно — защищён только выходной", () => {
+  // 2026-10-08 — четверг: серия, сложившаяся в сам четверг, закрывает его и даёт
+  // выходной в пятницу (та и так выходная по правилу #19).
+  const block = buildStreakDayOffBlock(
+    new Date("2026-10-08T12:00:00Z"),
+    { dayKey: "2026-10-08" },
+    edgeBlockConfig,
+    CONFIG,
+  );
+  assert.ok(block);
+  assert.deepEqual(block.until, new Date("2026-10-10T04:00:00Z"));
+  assert.equal(block.reason, EDGE_STOPS_REASON);
+});
+
+test("четверг: в остальные дни недели выходной назначается по-прежнему", () => {
+  // 2026-10-06 — вторник: выходной в среду 07.10, блокировка до 08.10 07:00 МСК.
+  const block = buildStreakDayOffBlock(
+    new Date("2026-10-06T12:00:00Z"),
+    { dayKey: "2026-10-06" },
+    takeBlockConfig,
+    CONFIG,
+  );
+  assert.ok(block);
+  assert.deepEqual(block.until, new Date("2026-10-08T04:00:00Z"));
+  assert.equal(block.reason, TAKE_STREAK_REASON);
 });

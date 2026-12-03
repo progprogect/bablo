@@ -43,7 +43,9 @@ import {
   computeEdgeStopsTrigger,
   computeTakeStreakTrigger,
   EDGE_STOPS_REASON,
+  EDGE_STOPS_REASON_NO_DAY_OFF,
   TAKE_STREAK_REASON,
+  TAKE_STREAK_REASON_NO_DAY_OFF,
   type OutcomeDay,
 } from "./streakDaysOff.js";
 import { getTradingDayKey } from "./tradingDay.js";
@@ -512,7 +514,7 @@ function buildManagedBlocks(input: {
   const takeStreakBlock = buildStreakDayOffBlock(
     input.now,
     computeTakeStreakTrigger(input.historyDays),
-    { type: "take_streak", reason: TAKE_STREAK_REASON },
+    { type: "take_streak", reason: TAKE_STREAK_REASON, reasonWithoutDayOff: TAKE_STREAK_REASON_NO_DAY_OFF },
     input.settings,
   );
   if (takeStreakBlock) {
@@ -521,7 +523,7 @@ function buildManagedBlocks(input: {
   const edgeStopsBlock = buildStreakDayOffBlock(
     input.now,
     computeEdgeStopsTrigger(input.historyDays, dayKey),
-    { type: "edge_stops", reason: EDGE_STOPS_REASON },
+    { type: "edge_stops", reason: EDGE_STOPS_REASON, reasonWithoutDayOff: EDGE_STOPS_REASON_NO_DAY_OFF },
     input.settings,
   );
   if (edgeStopsBlock) {
