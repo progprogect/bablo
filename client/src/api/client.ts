@@ -18,6 +18,7 @@ import type {
   Trade,
   TradeSide,
   TradingBlocks,
+  TradingCalendar,
   WithdrawalsState,
 } from "./types";
 
@@ -381,6 +382,10 @@ export const subscribePushRequest = (subscription: PushSubscriptionJSON) =>
 
 export const unsubscribePushRequest = (endpoint: string) =>
   request<void>("/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint }) });
+
+/** Календарь месяца: R по дням и выходные (экран «Статистика» → кнопка «Календарь»). */
+export const getTradingCalendar = (year: number, month: number) =>
+  request<TradingCalendar>(`/stats/calendar?year=${year}&month=${month}`);
 
 export const getMonthTrades = (year: number, month: number) =>
   request<{ trades: Trade[]; exchange: MonthExchangeSummary | null }>(

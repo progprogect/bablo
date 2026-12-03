@@ -1,0 +1,136 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildTradingCalendar, daysInMonth, type CalendarTradeInput } from "./calendar.js";
+
+const SETTINGS = { resetHour: 7, tzOffsetMinutes: 180 };
+
+/** Закрытая сделка: день и локальное время закрытия (МСК), исход и R. */
+function trade(input: {
+  day: string;
+  hourLocal?: number;
+  closeReason?: string;
+  resultR: number;
+  intuitiveOutcome?: string | null;
+}): CalendarTradeInput {
+  const hour = input.hourLocal ?? 12;
+  const closedAt = new Date(`${input.day}T${String(hour).padStart(2, "0")}:00:00+03:00`);
+  return {
+    closedAt,
+    closeReason: input.closeReason ?? (input.resultR >= 0 ? "tp" : "sl"),
+    entryPrice: 100,
+    slPrice: 90,
+    side: "long",
+    resultR: input.resultR,
+    intuitiveOutcome: input.intuitiveOutcome ?? null,
+  };
+}
+
+function calendar(trades: CalendarTradeInput[], todayKey = "2026-12-31") {
+  return buildTradingCalendar({ year: 2026, month: 12, trades, todayKey, settings: SETTINGS });
+}
+
+function dayOf(days: ReturnType<typeof calendar>, day: number) {
+  return days.find((item) => item.day === day);
+}
+
+test("календарь: длина месяца и дни недели", () => {
+  assert.equal(daysInMonth(2026, 12), 31);
+  assert.equal(daysInMonth(2026, 2), 28);
+  assert.equal(daysInMonth(2028, 2), 29); // високосный
+
+  const days = calendar([]);
+  assert.equal(days.length, 31);
+  // 01.12.2026 — вторник (2), 03.12 — четверг (4), 06.12 — воскресенье (0).
+  assert.equal(dayOf(days, 1)?.weekday, 2);
+  assert.equal(dayOf(days, 3)?.weekday, 4);
+  assert.equal(dayOf(days, 6)?.weekday, 0);
+});
+
+test("календарь: R дня — сумма сделок этого дня, день без сделок пустой", () => {
+  const days = calendar([
+    trade({ day: "2026-12-01", resultR: 2 }),
+    trade({ day: "2026-12-01", resultR: -1 }),
+    trade({ day: "2026-12-02", resultR: -1 }),
+  ]);
+  assert.equal(dayOf(days, 1)?.r, 1);
+  assert.equal(dayOf(days, 1)?.trades, 2);
+  assert.equal(dayOf(days, 2)?.r, -1);
+  // Пустой день — null, а не 0: «не торговали» и «вышли в ноль» это разные вещи.
+  assert.equal(dayOf(days, 7)?.r, null);
+  assert.equal(dayOf(days, 7)?.trades, 0);
+});
+
+test("календарь: ночная сделка принадлежит вчерашнему торговому дню", () => {
+  // 02.12 в 02:00 МСК — торговый день ещё первого декабря (сброс в 07:00).
+  const days = calendar([trade({ day: "2026-12-02", hourLocal: 2, resultR: 3 })]);
+  assert.equal(dayOf(days, 1)?.r, 3);
+  assert.equal(dayOf(days, 2)?.r, null);
+});
+
+test("календарь: отметка «как закрылась бы» входит в R дня", () => {
+  // Интуитивная сделка (+0.44R руками) с отметкой «по тейку» считается ровно +1R —
+  // как и в карточке сделки, см. history/outcome.ts.
+  const days = calendar([
+    trade({ day: "2026-12-01", closeReason: "manual", resultR: 0.44, intuitiveOutcome: "tp" }),
+  ]);
+  assert.equal(dayOf(days, 1)?.r, 1);
+});
+
+test("календарь: пятница — выходной, но только с даты правила #19", () => {
+  const days = calendar([]);
+  // 04.12.2026 и 11.12.2026 — пятницы.
+  assert.equal(dayOf(days, 4)?.dayOff, true);
+  assert.equal(dayOf(days, 11)?.dayOff, true);
+  assert.equal(dayOf(days, 3)?.dayOff, false);
+
+  // Сентябрь 2026 — до правила #19 (06.11.2026): пятницы там обычные дни без сделок.
+  const september = buildTradingCalendar({
+    year: 2026,
+    month: 9,
+    trades: [],
+    todayKey: "2026-12-31",
+    settings: SETTINGS,
+  });
+  assert.equal(september.find((item) => item.day === 4)?.dayOff, false); // пятница
+});
+
+test("календарь: день со сделками не бывает выходным", () => {
+  // Если в пятницу сделка всё же была (закрыта мимо приложения), серым её не красим:
+  // факт сильнее расчёта.
+  const days = calendar([trade({ day: "2026-12-04", resultR: 1 })]);
+  assert.equal(dayOf(days, 4)?.dayOff, false);
+  assert.equal(dayOf(days, 4)?.r, 1);
+});
+
+test("календарь: выходной за серию стопов виден серым", () => {
+  // Правило #21: 07.12 (пн) закрылся стопом, 08.12 (вт) открылся стопом → 08.12 закрыт,
+  // а 09.12 (ср) — выходной.
+  const days = calendar([
+    trade({ day: "2026-12-07", resultR: 1 }),
+    trade({ day: "2026-12-07", hourLocal: 18, resultR: -1 }),
+    trade({ day: "2026-12-08", resultR: -1 }),
+  ]);
+  assert.equal(dayOf(days, 9)?.dayOff, true);
+  assert.equal(dayOf(days, 8)?.dayOff, false); // сам день срабатывания — торговый, со стопом
+  assert.equal(dayOf(days, 8)?.r, -1);
+});
+
+test("календарь: выходной за серию не назначается на четверг", () => {
+  // Та же серия, сдвинутая на день: срабатывание 09.12 (ср) — выходной пришёлся бы на
+  // четверг 10.12, а четверг торгуем всегда (просьба от 03.12.2026).
+  const days = calendar([
+    trade({ day: "2026-12-08", resultR: 1 }),
+    trade({ day: "2026-12-08", hourLocal: 18, resultR: -1 }),
+    trade({ day: "2026-12-09", resultR: -1 }),
+  ]);
+  assert.equal(dayOf(days, 10)?.dayOff, false);
+});
+
+test("календарь: будущие дни помечены, прошедшие — нет", () => {
+  const days = calendar([], "2026-12-03");
+  assert.equal(dayOf(days, 2)?.future, false);
+  assert.equal(dayOf(days, 3)?.future, false);
+  assert.equal(dayOf(days, 4)?.future, true);
+  // Выходной будущей пятницы известен заранее — он не зависит от сделок.
+  assert.equal(dayOf(days, 4)?.dayOff, true);
+});

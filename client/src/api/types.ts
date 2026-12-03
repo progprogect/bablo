@@ -317,6 +317,32 @@ export type TradeInsights = {
 
 export type MonthlyRRPresetCount = { preset: string; count: number };
 
+/**
+ * День в календаре месяца (GET /api/stats/calendar, просьба пользователя от 03.12.2026).
+ * День ТОРГОВЫЙ: ночная сделка принадлежит вчерашнему дню, как и в риск-плане.
+ */
+export type CalendarDay = {
+  dayKey: string;
+  /** Число месяца, 1–31. */
+  day: number;
+  /** День недели: 0 — вс, 1 — пн … 6 — сб. */
+  weekday: number;
+  /** Сумма R за день; null — закрытых сделок не было. */
+  r: number | null;
+  trades: number;
+  /** Торговли не было по плану: выходной постоянный или за серию. */
+  dayOff: boolean;
+  future: boolean;
+};
+
+export type TradingCalendar = {
+  year: number;
+  month: number;
+  /** Ключ сегодняшнего торгового дня — по нему подсвечивается «сегодня». */
+  todayKey: string;
+  days: CalendarDay[];
+};
+
 export type MonthlyStat = {
   year: number;
   month: number;

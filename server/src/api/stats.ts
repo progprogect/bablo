@@ -14,7 +14,8 @@ import {
 } from "../history/monthlyStats.js";
 import { listLevelWithdrawals } from "../db/repositories/levelWithdrawals.js";
 import { listHourBaseline } from "../db/repositories/hourBaseline.js";
-import { getLocalDateKey } from "../risk/tradingDay.js";
+import { buildTradingCalendar, toCalendarTradeInput } from "../history/calendar.js";
+import { getLocalDateKey, getTradingDayKey } from "../risk/tradingDay.js";
 import { listCurrentlyBlockedHours } from "../risk/manualBlocksService.js";
 import { requireAuth } from "./plugins/auth-guard.js";
 
@@ -85,6 +86,47 @@ export async function registerStatsRoutes(app: FastifyInstance): Promise<void> {
    * Точки берём из equity_snapshots (один снимок в день, см. api/dashboard.ts): график растёт
    * только "вперёд" с момента появления этой таблицы, без восстановления прошлых точек.
    */
+  /**
+   * Календарь месяца: по дню — сумма R и признак выходного (просьба пользователя от
+   * 03.12.2026). Отдельным запросом, а не внутри /stats: календарь открывается кнопкой,
+   * и грузить его на каждый заход на экран незачем.
+   *
+   * История берётся ВСЯ, не только за месяц: выходной за серию в первых числах мог быть
+   * назначен ещё в прошлом месяце (см. history/calendar.ts).
+   */
+  app.get<{ Querystring: { year?: string; month?: string } }>(
+    "/stats/calendar",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const year = Number(request.query.year);
+      const month = Number(request.query.month);
+      if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+        reply.code(400).send({ error: "Укажите year и month (1–12)" });
+        return;
+      }
+
+      const [rows, riskSettings] = await Promise.all([listAllClosedTrades(), getRiskSettings()]);
+      const todayKey = getTradingDayKey(
+        new Date(),
+        riskSettings.resetHour,
+        riskSettings.tzOffsetMinutes,
+      );
+
+      return {
+        year,
+        month,
+        todayKey,
+        days: buildTradingCalendar({
+          year,
+          month,
+          trades: rows.map(toCalendarTradeInput),
+          todayKey,
+          settings: riskSettings,
+        }),
+      };
+    },
+  );
+
   app.get("/stats/equity-history", { preHandler: requireAuth }, async () => {
     const snapshots = await listEquitySnapshots();
     return snapshots.map((snapshot) => ({ date: snapshot.date, equity: Number(snapshot.equity) }));

@@ -1,6 +1,6 @@
 import type { TradeOutcome } from "../history/outcome.js";
 import { weekdayOfDayKey, type Block, type RiskLimitsConfig } from "./limits.js";
-import { getResetAtAfterTradingDay } from "./tradingDay.js";
+import { getNextDayKey, getResetAtAfterTradingDay } from "./tradingDay.js";
 
 /**
  * Исходы закрытых сделок одного торгового дня, по возрастанию времени закрытия.
@@ -91,8 +91,22 @@ export function computeTakeStreakTrigger(
   days: OutcomeDay[],
   sinceDayKey: string = STREAK_RULES_SINCE_DAY,
 ): StreakTrigger {
+  const triggerDays = takeStreakTriggerDays(days, sinceDayKey);
+  const last = triggerDays[triggerDays.length - 1];
+  return last === undefined ? null : { dayKey: last };
+}
+
+/**
+ * ВСЕ дни, в которые сработало правило #20, по возрастанию. Блокировке нужен только
+ * последний (прежние истекли по сроку), а календарю — каждый: по ним рисуются прошедшие
+ * выходные (history/calendar.ts).
+ */
+export function takeStreakTriggerDays(
+  days: OutcomeDay[],
+  sinceDayKey: string = STREAK_RULES_SINCE_DAY,
+): string[] {
   let streak = 0;
-  let trigger: StreakTrigger = null;
+  const triggers: string[] = [];
   for (const day of sinceActivation(days, sinceDayKey)) {
     for (const outcome of day.outcomes) {
       if (outcome === "sl") {
@@ -102,12 +116,12 @@ export function computeTakeStreakTrigger(
       if (outcome !== "tp") continue;
       streak += 1;
       if (streak >= TAKE_STREAK_LENGTH) {
-        trigger = { dayKey: day.dayKey };
+        triggers.push(day.dayKey);
         streak = 0;
       }
     }
   }
-  return trigger;
+  return triggers;
 }
 
 /**
@@ -119,20 +133,53 @@ export function computeEdgeStopsTrigger(
   todayKey: string,
   sinceDayKey: string = STREAK_RULES_SINCE_DAY,
 ): StreakTrigger {
+  return edgeStopsTriggerDays(days, sinceDayKey).includes(todayKey) ? { dayKey: todayKey } : null;
+}
+
+/**
+ * ВСЕ дни, в которые сработало правило #21, по возрастанию: день открылся стопом, а
+ * предыдущий день СО СДЕЛКАМИ стопом закрылся. Блокировке интересен только сегодняшний
+ * (прошлые стыки отжили свои сроки), календарю — все.
+ */
+export function edgeStopsTriggerDays(
+  days: OutcomeDay[],
+  sinceDayKey: string = STREAK_RULES_SINCE_DAY,
+): string[] {
   const visible = sinceActivation(days, sinceDayKey);
-  const todayIndex = visible.findIndex((day) => day.dayKey === todayKey);
-  if (todayIndex === -1) return null;
-  const today = visible[todayIndex]!;
-  if (today.outcomes[0] !== "sl") return null;
+  const triggers: string[] = [];
+  for (let index = 1; index < visible.length; index += 1) {
+    const today = visible[index]!;
+    if (today.outcomes[0] !== "sl") continue;
+    // Предыдущий день С СДЕЛКАМИ: toOutcomeDays не создаёт пустых дней, поэтому это
+    // просто предыдущий элемент списка. День до включения правила «предыдущим» не
+    // считается — серия не может начаться раньше самого правила.
+    const previous = visible[index - 1]!;
+    if (previous.outcomes.length === 0) continue;
+    if (previous.outcomes[previous.outcomes.length - 1] !== "sl") continue;
+    triggers.push(today.dayKey);
+  }
+  return triggers;
+}
 
-  // Предыдущий день С СДЕЛКАМИ: toOutcomeDays не создаёт пустых дней, поэтому это
-  // просто предыдущий элемент списка. День до включения правила «предыдущим» не
-  // считается — серия не может начаться раньше самого правила.
-  const previous = todayIndex > 0 ? visible[todayIndex - 1]! : null;
-  if (!previous || previous.outcomes.length === 0) return null;
-  if (previous.outcomes[previous.outcomes.length - 1] !== "sl") return null;
-
-  return { dayKey: todayKey };
+/**
+ * Дни, которые правила #20 и #21 сделали ВЫХОДНЫМИ, — то есть следующие за днями
+ * срабатывания, кроме отменённых исключением четверга. Нужны календарю (history/
+ * calendar.ts), чтобы прошедший выходной был виден серым, а не пустым днём без сделок.
+ */
+export function computeStreakDayOffKeys(
+  days: OutcomeDay[],
+  sinceDayKey: string = STREAK_RULES_SINCE_DAY,
+): Set<string> {
+  const dayOffs = new Set<string>();
+  for (const dayKey of [
+    ...takeStreakTriggerDays(days, sinceDayKey),
+    ...edgeStopsTriggerDays(days, sinceDayKey),
+  ]) {
+    if (dayOffWouldBeThursday(dayKey)) continue;
+    const next = getNextDayKey(dayKey);
+    if (next !== null) dayOffs.add(next);
+  }
+  return dayOffs;
 }
 
 /**

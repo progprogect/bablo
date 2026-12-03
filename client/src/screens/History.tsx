@@ -3,6 +3,7 @@ import { ApiError, getStats, getTradeHistory } from "../api/client";
 import { formatSignedR } from "../lib/format";
 import type { MonthlyStat, StatsResponse, Trade } from "../api/types";
 import { InsightPanel } from "./history/InsightPanel";
+import { CalendarSheet } from "./history/CalendarSheet";
 import { MonthDetailSheet } from "./history/MonthDetailSheet";
 import { MonthlyStatCard } from "./history/MonthlyStatCard";
 import { BlockRulesCard } from "./history/BlockRulesCard";
@@ -30,6 +31,7 @@ export function History() {
   /** Фильтр «Интуитивное вмешательство»: сделки, закрытые не по своему тейку/стопу. */
   const [intuitiveFilter, setIntuitiveFilter] = useState(false);
   const [monthDetail, setMonthDetail] = useState<MonthlyStat | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   /**
    * Фильтр по часу открытия: клик по часу в подсказке (просьба от 23.09.2026). Живёт
    * обычным стейтом — повторный клик и перезагрузка страницы сбрасывают его, как и
@@ -239,6 +241,15 @@ export function History() {
 
       {tab === "stats" && (
         <div className="mx-4 flex flex-col gap-3">
+          {/* «Календарь» (просьба пользователя от 03.12.2026) — первым на вкладке: общий
+              вид месяца по дням читается раньше, чем итоги месяцев карточками ниже. */}
+          <button
+            type="button"
+            onClick={() => setCalendarOpen(true)}
+            className="rounded-xl border border-line bg-card py-2 text-sm font-medium text-accent shadow-sm"
+          >
+            Календарь
+          </button>
           {/* «График роста депозита» и «Итоги года» убраны 22.11.2026 по просьбе
               пользователя; снимки депозита на сервере продолжают собираться — они
               нужны месячной статистике. */}
@@ -260,6 +271,7 @@ export function History() {
       )}
 
       {monthDetail && <MonthDetailSheet stat={monthDetail} onClose={() => setMonthDetail(null)} />}
+      {calendarOpen && <CalendarSheet onClose={() => setCalendarOpen(false)} />}
     </section>
   );
 }

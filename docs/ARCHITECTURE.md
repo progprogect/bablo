@@ -323,6 +323,11 @@ GET  /api/stats                 — { insights, monthly, tzOffsetMinutes, blocke
                                    (в ней сгруппированы часы и в ней же UI считает «сейчас»)
                                    и часы, закрытые вручную в настройках (замки в подсказке),
                                    см. docs/PROJECT.md
+GET  /api/stats/calendar        — ?year&month → { year, month, todayKey, days: [{ dayKey, day,
+                                   weekday, r, trades, dayOff, future }] }: календарь месяца
+                                   по ТОРГОВЫМ дням — сумма R за день, число сделок и признак
+                                   выходного (history/calendar.ts). Отдельным запросом, а не
+                                   внутри /stats: открывается кнопкой «Календарь»
 GET  /api/stats/equity-history  — [{ date, equity }] по всем снимкам equity_snapshots,
                                    по возрастанию даты — данные для графика роста депозита
 GET  /api/events                — SSE (этап 4)
