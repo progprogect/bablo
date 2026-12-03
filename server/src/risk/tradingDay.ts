@@ -42,6 +42,16 @@ export function getLocalDateKey(date: Date, tzOffsetMinutes: number): string {
   return getTradingDayKey(date, 0, tzOffsetMinutes);
 }
 
+/**
+ * Следующий ключ торгового дня: «2026-12-03» → «2026-12-04»; null — ключ не разобрать.
+ * Календарная арифметика через UTC-полночь, поэтому переходы месяцев и годов бесплатны.
+ */
+export function getNextDayKey(dayKey: string): string | null {
+  const ms = Date.parse(`${dayKey}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Следующий момент сброса дня (в реальном UTC) строго после `date`. */
 export function getNextResetAt(date: Date, resetHour: number, tzOffsetMinutes: number): Date {
   const shifted = toShifted(date, tzOffsetMinutes);
