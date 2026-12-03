@@ -47,6 +47,14 @@ test("день недели: в субботу предупреждение пр
   assert.equal(saturday?.detail, "Стоп — и день закрыт. Выбирай вход придирчивее");
 });
 
+test("день недели: во вторник предупреждение про стоп — как в субботу", () => {
+  // Просьба пользователя от 03.12.2026: вторник закрывает один стоп, тейки — нет.
+  const tuesday = notices(atLocal(6, 12))[0];
+  assert.equal(tuesday?.id, "weekday");
+  assert.equal(tuesday?.title, "Сегодня вторник");
+  assert.equal(tuesday?.detail, "Стоп — и день закрыт. Выбирай вход придирчивее");
+});
+
 test("закрытый час: карточки про 11:00 нет ни в выходную пятницу, ни в рабочие дни", () => {
   // Правило #18 осталось в коде, но в выходную пятницу недостижимо (правило #19), а в
   // другие дни закрытых часов правилами нет.
@@ -60,7 +68,9 @@ test("закрытый час: карточки про 11:00 нет ни в вы
 });
 
 test("день недели: в остальные дни предупреждения нет", () => {
-  for (const day of [6, 7, 8, 11]) {
+  // 7 — среда, 8 — четверг, 11 — воскресенье. Вторника (6) здесь больше нет: с
+  // 03.12.2026 он закрывается одним стопом и получил свою карточку.
+  for (const day of [7, 8, 11]) {
     assert.deepEqual(ids(atLocal(day, 12)), [], `день ${day}`);
   }
 });
@@ -91,16 +101,23 @@ test("час: на следующий день после открытия ув�
   assert.deepEqual(ids(atLocal(15, 10), [{ hour: 9, endsAt: atLocal(13, 14, 32) }]), []);
 });
 
+/** Уведомления про открытие часов — без карточек дня недели, которые идут выше. */
+function hourIds(now: Date, hourBlocks: HourBlockForNotice[]): string[] {
+  return ids(now, hourBlocks).filter((id) => id.startsWith("hour-open:"));
+}
+
 test("час: до последнего дня блокировки молчим", () => {
-  assert.deepEqual(ids(atLocal(13, 10), [{ hour: 9, endsAt: atLocal(14, 14, 32) }]), []);
+  assert.deepEqual(hourIds(atLocal(13, 10), [{ hour: 9, endsAt: atLocal(14, 14, 32) }]), []);
 });
 
 test("час: срок истёк раньше самого часа — последним был вчерашний", () => {
   // Срок истекает 14.10 в 14:32, час 16:00 в этот день уже свободен: последний закрытый
   // раз — 13.10, первый свободный день — 14.10.
   const block = [{ hour: 16, endsAt: atLocal(14, 14, 32) }];
-  assert.equal(notices(atLocal(13, 10), block)[0]?.title, "16:00 закрыт последний день");
-  assert.equal(notices(atLocal(14, 10), block)[0]?.title, "16:00 снова открыт");
+  const hourNotice = (now: Date) =>
+    notices(now, block).find((notice) => notice.id === "hour-open:16");
+  assert.equal(hourNotice(atLocal(13, 10))?.title, "16:00 закрыт последний день");
+  assert.equal(hourNotice(atLocal(14, 10))?.title, "16:00 снова открыт");
 });
 
 test("час: ночь принадлежит вчерашнему торговому дню", () => {

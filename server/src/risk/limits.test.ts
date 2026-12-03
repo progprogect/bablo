@@ -284,12 +284,14 @@ test("buildVoluntaryPauseBlock: при нескольких глобальных
 // --- Правило #16 (10.10.2026, расширено 25.10.2026): в ПН и ПТ день закрывает
 // одна закрытая сделка — хоть стоп, хоть тейк ---
 
-test("dayStopLimitForDayKey: ПН, ПТ и СБ — один стоп, остальные дни — два", () => {
-  // 2026-10-12 — понедельник, 2026-10-16 — пятница, 2026-10-17 — суббота.
+test("dayStopLimitForDayKey: ПН, ВТ, ПТ и СБ — один стоп, остальные дни — два", () => {
+  // 2026-10-12 — понедельник, 2026-10-13 — вторник, 2026-10-16 — пятница,
+  // 2026-10-17 — суббота.
   assert.equal(dayStopLimitForDayKey("2026-10-12"), 1);
+  assert.equal(dayStopLimitForDayKey("2026-10-13"), 1);
   assert.equal(dayStopLimitForDayKey("2026-10-16"), 1);
   assert.equal(dayStopLimitForDayKey("2026-10-17"), 1);
-  assert.equal(dayStopLimitForDayKey("2026-10-13"), 2); // вторник
+  assert.equal(dayStopLimitForDayKey("2026-10-14"), 2); // среда
   assert.equal(dayStopLimitForDayKey("2026-10-15"), 2); // четверг
   assert.equal(dayStopLimitForDayKey("2026-10-18"), 2); // воскресенье
 });
@@ -322,12 +324,14 @@ test("evaluateDailyLimitBlocks: один стоп в пятницу закрыв
   assert.match(stopBlock.reason, /Стоп в пятницу/);
 });
 
-test("evaluateDailyLimitBlocks: один стоп во вторник день не закрывает", () => {
+test("evaluateDailyLimitBlocks: один стоп в обычный день (среда) день не закрывает", () => {
+  // 2026-10-14 — среда. До 03.12.2026 этим «обычным днём» в тесте был вторник, но теперь
+  // вторник закрывается одним стопом, как суббота.
   const blocks = evaluateDailyLimitBlocks(
-    new Date("2026-10-13T10:00:00Z"),
+    new Date("2026-10-14T10:00:00Z"),
     counters({ sumR: -1, slCount: 1 }),
     CONFIG,
-    "2026-10-13",
+    "2026-10-14",
   );
   assert.equal(blocks.some((block) => block.type === "daily_stop_losses"), false);
 });
@@ -365,6 +369,33 @@ test("evaluateDailyLimitBlocks: тейк и стоп в субботу закр�
   );
   assert.ok(blocks.some((block) => block.type === "daily_mixed_outcomes"));
   assert.equal(blocks.some((block) => block.type === "daily_take_profits"), false);
+});
+
+// --- Правило #17 для вторника (просьба пользователя от 03.12.2026) ---
+
+test("evaluateDailyLimitBlocks: один стоп во вторник закрывает день", () => {
+  // 2026-10-13 — вторник. Предлог «во», а не «в»: подпись дня хранится вместе с ним.
+  const blocks = evaluateDailyLimitBlocks(
+    new Date("2026-10-13T10:00:00Z"),
+    counters({ sumR: -1, slCount: 1 }),
+    CONFIG,
+    "2026-10-13",
+  );
+  const stopBlock = blocks.find((block) => block.type === "daily_stop_losses");
+  assert.ok(stopBlock);
+  assert.equal(stopBlock.reason, "Стоп во вторник — на сегодня всё");
+  assert.ok(stopBlock.reason.length <= 60);
+});
+
+test("evaluateDailyLimitBlocks: тейк во вторник день не закрывает", () => {
+  // Вторник устроен как суббота, а не как понедельник: прибыль торговлю не обрывает.
+  const blocks = evaluateDailyLimitBlocks(
+    new Date("2026-10-13T10:00:00Z"),
+    counters({ sumR: 2, tpCount: 1 }),
+    CONFIG,
+    "2026-10-13",
+  );
+  assert.deepEqual(blocks, []);
 });
 
 test("evaluateDailyLimitBlocks: два стопа в понедельник — обычный текст, не про день недели", () => {
