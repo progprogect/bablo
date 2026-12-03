@@ -1,5 +1,5 @@
 import type { TradeOutcome } from "../history/outcome.js";
-import type { Block, RiskLimitsConfig } from "./limits.js";
+import { weekdayOfDayKey, type Block, type RiskLimitsConfig } from "./limits.js";
 import { getResetAtAfterTradingDay } from "./tradingDay.js";
 
 /**
@@ -31,6 +31,9 @@ export type OutcomeDay = {
  *   Смысл: закончить день стопом и начать следующий со стопа — признак, что рынок
  *   не читается; продолжать в тот же день не стоит.
  *
+ * У обоих правил один исключённый день — ЧЕТВЕРГ (просьба пользователя от 03.12.2026):
+ * если выходной выпадает на четверг, он не назначается вовсе, см. THURSDAY ниже.
+ *
  * Состояние не хранится: оно выводится из истории закрытых сделок, поэтому переразметка
  * исхода в админке чинит оба правила сама.
  *
@@ -53,6 +56,26 @@ export const STREAK_RULES_SINCE_DAY = "2026-11-17";
 /** Дни с даты включения правил; ключи — ISO (YYYY-MM-DD), сравнение строк корректно. */
 function sinceActivation(days: OutcomeDay[], sinceDayKey: string): OutcomeDay[] {
   return days.filter((day) => day.dayKey >= sinceDayKey);
+}
+
+/**
+ * Четверг (Date#getUTCDay: 0 — вс … 4 — чт) — день, который остаётся торговым всегда
+ * (просьба пользователя от 03.12.2026: «четверг это день, когда у меня чаще всего тейки,
+ * поэтому он должен оставаться всегда доступным для торговли»).
+ *
+ * Выходной за серию — это ВСЕГДА следующий день после срабатывания, поэтому «выходной
+ * выпал на четверг» значит ровно «правило сработало в среду»: отдельного ключа дня
+ * считать не нужно. Сам день срабатывания закрывается как обычно — исключение снимает
+ * только выходной (её формулировка: «исключение ВЫХОДНОГО дня, если выходной попадает
+ * на четверг»). Поэтому серия, сложившаяся в сам четверг, этот четверг всё равно
+ * закрывает: торговый день ей уже испорчен, а под защитой — следующий.
+ */
+const THURSDAY = 4;
+const WEDNESDAY = THURSDAY - 1;
+
+/** Выпадает ли выходной за срабатывание этого дня на четверг (то есть день — среда). */
+export function dayOffWouldBeThursday(dayKey: string): boolean {
+  return weekdayOfDayKey(dayKey) === WEDNESDAY;
 }
 
 /** День, в который правило сработало в последний раз, или null — не срабатывало. */
@@ -116,19 +139,46 @@ export function computeEdgeStopsTrigger(
  * Блокировка «день закрыт + следующий выходной» по сработавшему правилу, или null —
  * не срабатывало либо срок уже вышел. День срабатывания заканчивается сбросом,
  * сверху ровно один полный день.
+ *
+ * Исключение — четверг (см. THURSDAY): если выходной пришёлся бы на него, сверху не
+ * добавляется ничего, блокировка живёт только до конца дня срабатывания. Тогда и текст
+ * берётся второй — обещать выходной, которого не будет, нельзя: под причиной идёт
+ * таймер, и он покажет сброс уже завтра утром.
  */
 export function buildStreakDayOffBlock(
   now: Date,
   trigger: StreakTrigger,
-  block: { type: Block["type"]; reason: string },
+  block: {
+    type: Block["type"];
+    reason: string;
+    /** Текст на случай, когда выходной отменён исключением четверга. */
+    reasonWithoutDayOff: string;
+  },
   config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
 ): Block | null {
   if (trigger === null) return null;
-  const until = getResetAtAfterTradingDay(trigger.dayKey, 1, config.resetHour, config.tzOffsetMinutes);
+  const skipDayOff = dayOffWouldBeThursday(trigger.dayKey);
+  const until = getResetAtAfterTradingDay(
+    trigger.dayKey,
+    skipDayOff ? 0 : 1,
+    config.resetHour,
+    config.tzOffsetMinutes,
+  );
   if (until === null || until <= now) return null;
-  return { type: block.type, reason: block.reason, until };
+  return {
+    type: block.type,
+    reason: skipDayOff ? block.reasonWithoutDayOff : block.reason,
+    until,
+  };
 }
 
 /** Тексты блокировок — короткие, под плашку с таймером (≤ 60 символов). */
 export const TAKE_STREAK_REASON = "5 тейков подряд — заслуженный выходной";
 export const EDGE_STOPS_REASON = "Стоп на закрытии дня и стоп с утра — выходной";
+
+/**
+ * Те же причины, когда выходной отменён исключением четверга: про выходной в них ни
+ * слова — закрыт только остаток сегодняшнего дня.
+ */
+export const TAKE_STREAK_REASON_NO_DAY_OFF = "5 тейков подряд — на сегодня достаточно";
+export const EDGE_STOPS_REASON_NO_DAY_OFF = "Стоп вчера на закрытии и стоп с утра — на сегодня всё";

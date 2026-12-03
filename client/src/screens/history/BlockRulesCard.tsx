@@ -168,6 +168,20 @@ const EDGE_STOPS_SCENARIOS: Scenario[] = [
   },
 ];
 
+/**
+ * Исключение четверга (просьба пользователя от 03.12.2026): выходной за серию — тейков
+ * или стопов — на четверг не назначается, четверг торгуем всегда. Блок стоит последним,
+ * после обеих «серий»: он ничего не закрывает, а снимает закрытие из двух блоков выше,
+ * и читается только после них.
+ */
+const THURSDAY_SCENARIOS: Scenario[] = [
+  {
+    chips: [{ outcome: "day", label: "Выходной за серию" }],
+    note: "в четверг не назначается",
+    blocked: false,
+  },
+];
+
 function OutcomeChip({ outcome, label }: { outcome: Outcome; label: string }) {
   return (
     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${CHIP_STYLES[outcome]}`}>
@@ -270,6 +284,19 @@ export function BlockRulesCard() {
         <p className="text-[11px] text-slate-400">
           Крайняя сделка вчера и первая сегодня — обе по стопу: день закрыт, завтра выходной.
           Серия живёт, пока день открывается стопом, — обрывает её первая сделка не по стопу.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <p className="text-xs text-slate-500">Четверг</p>
+        <ul className="flex flex-col">
+          {THURSDAY_SCENARIOS.map((scenario, index) => (
+            <ScenarioRow key={index} scenario={scenario} />
+          ))}
+        </ul>
+        <p className="text-[11px] text-slate-400">
+          Четверг торгуем всегда — в нём чаще всего тейки. Сам день, в который сложилась
+          серия, закрывается как обычно: исключение снимает только выходной.
         </p>
       </div>
     </section>
