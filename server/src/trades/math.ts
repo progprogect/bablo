@@ -34,9 +34,32 @@ export function isSelectableTpPreset(preset: string): boolean {
   return (TP_SELECTABLE_PRESETS as readonly string[]).includes(preset);
 }
 
-/** "1/2" → 2 (прибыль вдвое больше риска). Только пресеты из RR_PRESETS — иначе null. */
+/**
+ * Знает ли движок такой пресет: сетка статистики плюс то, что можно выбрать кнопкой.
+ * Списки разные (в сетке живёт 1/4, которого нет в выборе; в выборе — 1/0.9 и 1/1.9,
+ * которых нет в сетке), и разбор строки должен знать объединение.
+ *
+ * Функция, а не константа-объединение: PARTIAL_TP_SELECTABLE_PRESETS объявлен ниже по
+ * файлу, и константа читала бы его до инициализации.
+ */
+function isKnownPreset(preset: string): boolean {
+  return (
+    (RR_PRESETS as readonly string[]).includes(preset) ||
+    (TP_SELECTABLE_PRESETS as readonly string[]).includes(preset) ||
+    (PARTIAL_TP_SELECTABLE_PRESETS as readonly string[]).includes(preset)
+  );
+}
+
+/**
+ * "1/2" → 2 (прибыль вдвое больше риска); неизвестный пресет (старые "1/5".."1/10") — null.
+ *
+ * До 04.12.2026 словарём были только RR_PRESETS, и выбираемые 1/0.9 и 1/1.9 в него не
+ * входили: кнопки в карточке были (с 22.11.2026), но сохранить такой тейк было нельзя —
+ * сервер отвечал «Некорректный пресет соотношения риск/прибыль», потому что цена цели
+ * считается как раз отсюда. Это и была жалоба «нет выбора 1.9R».
+ */
 export function parseRRRatio(preset: string): number | null {
-  if (!(RR_PRESETS as readonly string[]).includes(preset)) return null;
+  if (!isKnownPreset(preset)) return null;
   const match = /^1\/(\d+(\.\d+)?)$/.exec(preset);
   if (!match?.[1]) return null;
   return Number(match[1]);
@@ -85,8 +108,24 @@ export const PARTIAL_TP_REQUIRED_MIN_RATIO = 5;
  */
 export const PARTIAL_TP_MAX_RATIO = 3;
 
-/** Пресеты цены частичной фиксации (как у TP, но только до 1/3). */
+/**
+ * Пресеты частичной фиксации для СТАТИСТИКИ: к ним matchPartialPreset приводит
+ * фактический R/R частичной фиксации (history/monthlyStats.ts). Это сетка столбцов, а не
+ * список кнопок, — ровно как RR_PRESETS против TP_SELECTABLE_PRESETS.
+ */
 export const PARTIAL_TP_PRESETS = ["1/1", "1/2", "1/3"] as const;
+
+/**
+ * Пресеты, доступные ДЛЯ ВЫБОРА на уровне частичной фиксации (кнопки в карточке сделки).
+ * 1/1.9 добавлен 04.12.2026 по просьбе пользователя — тем же шагом, что и у основного
+ * тейка, где 1/1.9 есть с 22.11.2026.
+ *
+ * На сервер уходит ЦЕНА частичной фиксации, а не пресет (см. PATCH /api/trades/:id/tp),
+ * поэтому список нужен клиенту; здесь он лежит как источник правды для синхронизации и
+ * как место, где видно: выбор и сетка статистики — разные вещи. Фиксация на 1.9R попадёт
+ * в столбец 1/2, как и основной тейк 1/1.9.
+ */
+export const PARTIAL_TP_SELECTABLE_PRESETS = ["1/1", "1/1.9", "1/2", "1/3"] as const;
 
 /** Нужна ли частичная фиксация при данном соотношении риск/прибыль основного TP. */
 export function requiresPartialTakeProfit(ratio: number): boolean {
