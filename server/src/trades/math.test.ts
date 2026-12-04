@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  PARTIAL_TP_MAX_RATIO,
+  PARTIAL_TP_SELECTABLE_PRESETS,
+  TP_SELECTABLE_PRESETS,
   computePartialTpQuantity,
   computeRemainderQuantity,
   computeResultFromPrices,
@@ -288,4 +291,39 @@ test("isSelectableTpPreset: выбор тейка заканчивается н�
   // Но 1/4 остаётся ЗНАКОМЫМ пресетом: по нему считается столбец 4R в сетке статистики
   // и работает ручной оверрайд R в админке — иначе достигнутые 4R было бы некуда положить.
   assert.equal(parseRRRatio("1/4"), 4);
+});
+
+test("parseRRRatio разбирает выбираемые пресеты, а не только сетку статистики", () => {
+  // До 04.12.2026 здесь был null, и поставить тейк 1/1.9 или 1/0.9 было нельзя: сервер
+  // считает цену цели как раз отсюда и отвечал «Некорректный пресет».
+  assert.equal(parseRRRatio("1/1.9"), 1.9);
+  assert.equal(parseRRRatio("1/0.9"), 0.9);
+  // Сетка статистики по-прежнему разбирается, старые пресеты — по-прежнему нет.
+  assert.equal(parseRRRatio("1/4"), 4);
+  assert.equal(parseRRRatio("1/7"), null);
+  assert.equal(parseRRRatio("мусор"), null);
+});
+
+test("каждый выбираемый пресет разбирается parseRRRatio — иначе сервер его отвергнет", () => {
+  // Инвариант против бага 22.11–04.12.2026: кнопки 1/0.9 и 1/1.9 были в выборе, но не в
+  // словаре разбора, и setTakeProfit отвечал «Некорректный пресет соотношения
+  // риск/прибыль» — цена цели считается именно из parseRRRatio.
+  for (const preset of TP_SELECTABLE_PRESETS) {
+    assert.ok(isSelectableTpPreset(preset), preset);
+    assert.ok(parseRRRatio(preset) !== null, preset);
+  }
+  for (const preset of PARTIAL_TP_SELECTABLE_PRESETS) {
+    assert.ok(parseRRRatio(preset) !== null, preset);
+  }
+});
+
+test("пресеты частичной фиксации: 1/1.9 доступен и не дальше потолка 1/3", () => {
+  // Просьба пользователя от 04.12.2026: у основного тейка 1/1.9 есть с 22.11.2026,
+  // в частичной фиксации его не было.
+  assert.ok((PARTIAL_TP_SELECTABLE_PRESETS as readonly string[]).includes("1/1.9"));
+  for (const preset of PARTIAL_TP_SELECTABLE_PRESETS) {
+    const ratio = parseRRRatio(preset);
+    assert.ok(ratio !== null, preset);
+    assert.ok(ratio <= PARTIAL_TP_MAX_RATIO, preset);
+  }
 });
