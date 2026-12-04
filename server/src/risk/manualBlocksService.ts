@@ -6,16 +6,12 @@ import {
 import { getRiskSettings } from "../db/repositories/settings.js";
 import {
   buildWindow,
-  closedHoursAt,
-  CLOSED_WEEKDAY_HOURS,
   describeScheduleBlock,
   hoursBlockedAt,
   validateHourBlockInput,
   type ManualBlock,
-  type ScheduleBlock,
 } from "./manualBlocks.js";
-import { dayOffWeekdayName, type Block } from "./limits.js";
-import { getTradingDayKey } from "./tradingDay.js";
+import { type Block } from "./limits.js";
 
 /**
  * I/O-обвязка ручных блокировок торговли: чистые решения — в manualBlocks.ts, здесь —
@@ -35,28 +31,18 @@ function toManualBlock(row: ManualTradingBlockRow): ManualBlock {
 
 /**
  * Что закрывает торговлю по расписанию прямо сейчас — для риск-гейта и дашборда, или null.
- * Кроме ручных блокировок из БД сюда всегда подмешиваются постоянные часы правил
- * (CLOSED_WEEKDAY_HOURS): они действуют и тогда, когда пользователь не закрывал ничего.
+ * Только ручные блокировки из БД: постоянных часов правил не осталось — правило #18
+ * («11:00 в пятницу») убрано 04.12.2026 по просьбе пользователя.
  */
 export async function evaluateManualTradingBlock(now: Date = new Date()): Promise<Block | null> {
   const [rows, settings] = await Promise.all([listRelevantManualBlocks(now), getRiskSettings()]);
-  const blocks: ScheduleBlock[] = [...rows.map(toManualBlock), ...CLOSED_WEEKDAY_HOURS];
-  return describeScheduleBlock(now, blocks, settings.tzOffsetMinutes);
+  return describeScheduleBlock(now, rows.map(toManualBlock), settings.tzOffsetMinutes);
 }
 
-/** Часы, закрытые прямо сейчас (ручные + часы правил), — замки в гистограмме подсказки. */
+/** Часы, закрытые прямо сейчас вручную, — замки в гистограмме подсказки. */
 export async function listCurrentlyBlockedHours(now: Date = new Date()): Promise<number[]> {
-  const [rows, settings] = await Promise.all([listRelevantManualBlocks(now), getRiskSettings()]);
-  // В выходной день (правило #19) закрыты все часы, и один замок на 11:00 читался бы
-  // наоборот — будто остальные часы открыты. Поэтому часы правил в такой день не
-  // показываем: про выходной говорят карточка на главной и плашка с таймером.
-  const dayOff =
-    dayOffWeekdayName(getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes)) !== null;
-  const blocks: ScheduleBlock[] = [
-    ...rows.map(toManualBlock),
-    ...(dayOff ? [] : CLOSED_WEEKDAY_HOURS),
-  ];
-  return closedHoursAt(now, blocks, settings.tzOffsetMinutes);
+  const rows = await listRelevantManualBlocks(now);
+  return hoursBlockedAt(now, rows.map(toManualBlock));
 }
 
 export type ManualBlocksView = {
