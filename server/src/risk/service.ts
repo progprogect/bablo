@@ -534,6 +534,7 @@ function buildManagedBlocks(input: {
     input.now,
     input.firstTradeToday,
     input.settings,
+    dayKey,
   );
   if (firstStrongTpBlock) {
     blocks.push(firstStrongTpBlock);

@@ -538,6 +538,7 @@ test("правило #22: тейк 2R первой сделкой закрыва
     new Date("2026-11-18T09:00:00Z"),
     { outcome: "tp", resultR: 2.1 },
     CONFIG,
+    "2026-11-18",
   );
   assert.ok(block);
   assert.equal(block.type, "first_strong_tp");
@@ -552,17 +553,66 @@ test("правило #22: допуск как у статистики — 1.85R 
     new Date("2026-11-18T09:00:00Z"),
     { outcome: "tp", resultR: 1.85 },
     CONFIG,
+    "2026-11-18",
   );
   assert.ok(block);
 });
 
 test("правило #22: обычный тейк, стоп или отсутствие сделок день не закрывают", () => {
   const now = new Date("2026-11-18T09:00:00Z");
-  assert.equal(evaluateFirstTradeStrongTpBlock(now, { outcome: "tp", resultR: 1 }, CONFIG), null);
-  assert.equal(evaluateFirstTradeStrongTpBlock(now, { outcome: "sl", resultR: -1 }, CONFIG), null);
+  const WED = "2026-11-18";
+  assert.equal(evaluateFirstTradeStrongTpBlock(now, { outcome: "tp", resultR: 1 }, CONFIG, WED), null);
+  assert.equal(evaluateFirstTradeStrongTpBlock(now, { outcome: "sl", resultR: -1 }, CONFIG, WED), null);
   // Исход не «tp» (безубыток с плюсом) — не считается, даже при большом R.
-  assert.equal(evaluateFirstTradeStrongTpBlock(now, { outcome: "be", resultR: 2.5 }, CONFIG), null);
-  assert.equal(evaluateFirstTradeStrongTpBlock(now, null, CONFIG), null);
+  assert.equal(evaluateFirstTradeStrongTpBlock(now, { outcome: "be", resultR: 2.5 }, CONFIG, WED), null);
+  assert.equal(evaluateFirstTradeStrongTpBlock(now, null, CONFIG, WED), null);
+});
+
+test("правило #22: в четверг и субботу тейк 2R первой сделкой день НЕ закрывает", () => {
+  // Просьба пользователя от 05.12.2026: в эти дни после полного тейка можно открыть ещё
+  // одну сделку. 2026-11-19 — четверг, 2026-11-21 — суббота.
+  assert.equal(
+    evaluateFirstTradeStrongTpBlock(
+      new Date("2026-11-19T09:00:00Z"),
+      { outcome: "tp", resultR: 3 },
+      CONFIG,
+      "2026-11-19",
+    ),
+    null,
+  );
+  assert.equal(
+    evaluateFirstTradeStrongTpBlock(
+      new Date("2026-11-21T09:00:00Z"),
+      { outcome: "tp", resultR: 3 },
+      CONFIG,
+      "2026-11-21",
+    ),
+    null,
+  );
+});
+
+test("правило #22: в остальные дни и при битом ключе дня закрывает как раньше", () => {
+  // Пятница 2026-11-20 — выходной (#19), но само правило #22 в её ключе работает:
+  // исключение только для ЧТ и СБ.
+  for (const dayKey of ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-20", "2026-11-22"]) {
+    const block = evaluateFirstTradeStrongTpBlock(
+      new Date(`${dayKey}T09:00:00Z`),
+      { outcome: "tp", resultR: 2.1 },
+      CONFIG,
+      dayKey,
+    );
+    assert.ok(block, dayKey);
+    assert.equal(block.type, "first_strong_tp", dayKey);
+  }
+  // Битый ключ дня исключением не считается — правило работает.
+  assert.ok(
+    evaluateFirstTradeStrongTpBlock(
+      new Date("2026-11-18T09:00:00Z"),
+      { outcome: "tp", resultR: 2.1 },
+      CONFIG,
+      "не дата",
+    ),
+  );
 });
 
 // --- Правило #23 (22.11.2026): стоп первой сделкой в воскресенье → день закрыт ---

@@ -238,20 +238,40 @@ export function isStrongTakeProfit(resultR: number): boolean {
 }
 
 /**
+ * Дни, в которые правило #22 не действует: четверг и суббота (просьба пользователя от
+ * 05.12.2026 — «в ЧТВ и в СБ доступно открыть ещё одну сделку, даже если первая сделка
+ * в этот день была закрыта по тейку 2R»). Четверг и так защищён от выходных за серию
+ * (risk/streakDaysOff.ts) как день с лучшей статистикой тейков; суббота добавлена к нему
+ * тем же решением.
+ *
+ * Номера дней — как у Date#getUTCDay: 4 — чт, 6 — сб.
+ */
+const FIRST_STRONG_TP_FREE_WEEKDAYS = new Set([4, 6]);
+
+/**
  * Правило #22 (запрос пользователя от 18.11.2026): ПЕРВАЯ сделка дня закрыта тейком
  * ≥ 2R — торговля закрыта до следующего дня. Это возвращение отменённого правила #6
  * («тейк ≥ 2R закрывает день», жило до 25.10.2026) в узкой форме: решает только первая
  * сделка — полный тейк второй или третьей сделкой день не закрывает. Порог тот же, что
  * был у #6 и остался в статистике: isStrongTakeProfit, 2R с допуском на комиссии.
  * Смысл: начать день с полного тейка — лучший его финал, дальше можно не доказывать.
+ *
+ * С 05.12.2026 правило не действует в ЧТ и СБ (см. FIRST_STRONG_TP_FREE_WEEKDAYS): в эти
+ * дни после полного тейка можно открыть ещё одну сделку. Остальные дневные правила в них
+ * работают как обычно — в субботу, например, день по-прежнему закрывает первый же стоп
+ * (#17), а смешанный расклад «тейк + стоп» — правило #15.
  */
 export function evaluateFirstTradeStrongTpBlock(
   now: Date,
   /** Первая закрытая сделка текущего торгового дня; null — сделок сегодня ещё нет. */
   firstTrade: { outcome: TradeOutcome; resultR: number } | null,
   config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+  /** Ключ текущего торгового дня — от него считается день недели исключения. */
+  dayKey: string,
 ): Block | null {
   if (firstTrade === null) return null;
+  const weekday = weekdayOfDayKey(dayKey);
+  if (weekday !== null && FIRST_STRONG_TP_FREE_WEEKDAYS.has(weekday)) return null;
   if (firstTrade.outcome !== "tp" || !isStrongTakeProfit(firstTrade.resultR)) return null;
   return {
     type: "first_strong_tp",
