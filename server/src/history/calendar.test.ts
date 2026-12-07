@@ -94,6 +94,26 @@ test("календарь: пятница — выходной, но только
   assert.equal(september.find((item) => item.day === 4)?.dayOff, false); // пятница
 });
 
+test("календарь: вторник серый с даты включения, до неё — обычный день", () => {
+  // Просьба пользователя от 07.12.2026: вторник стал выходным с 08.12. В декабре
+  // вторники — 1, 8, 15, 22, 29.
+  const days = calendar([]);
+  assert.equal(dayOf(days, 1)?.dayOff, false);
+  assert.equal(dayOf(days, 8)?.dayOff, true);
+  assert.equal(dayOf(days, 15)?.dayOff, true);
+  assert.equal(dayOf(days, 29)?.dayOff, true);
+
+  // Октябрь — до включения: вторники там обычные дни без сделок.
+  const october = buildTradingCalendar({
+    year: 2026,
+    month: 10,
+    trades: [],
+    todayKey: "2026-12-31",
+    settings: SETTINGS,
+  });
+  assert.equal(october.find((item) => item.day === 13)?.dayOff, false); // вторник
+});
+
 test("календарь: день со сделками не бывает выходным", () => {
   // Если в пятницу сделка всё же была (закрыта мимо приложения), серым её не красим:
   // факт сильнее расчёта.

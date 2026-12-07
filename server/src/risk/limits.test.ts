@@ -516,26 +516,45 @@ test("evaluateDailyLimitBlocks: причина про тейк в ПН/ПТ по
 // --- Правило #19 (06.11.2026): пятница — выходной, торговля закрыта весь день ---
 
 test("buildDayOffBlock: пятница закрыта до сброса следующего дня", () => {
-  // 2026-10-09 — пятница; 12:00 МСК = 09:00 UTC, сброс в 07:00 МСК = 04:00 UTC субботы.
-  const block = buildDayOffBlock(new Date("2026-10-09T09:00:00Z"), "2026-10-09", CONFIG);
+  // 2026-12-11 — пятница; 12:00 МСК = 09:00 UTC, сброс в 07:00 МСК = 04:00 UTC субботы.
+  const block = buildDayOffBlock(new Date("2026-12-11T09:00:00Z"), "2026-12-11", CONFIG);
   assert.ok(block);
   assert.equal(block.type, "weekday_day_off");
   assert.equal(block.reason, "Пятница — выходной. Сегодня можно отдохнуть");
-  assert.deepEqual(block.until, new Date("2026-10-10T04:00:00Z"));
+  assert.deepEqual(block.until, new Date("2026-12-12T04:00:00Z"));
   assert.ok(block.reason.length <= 60);
 });
 
 test("buildDayOffBlock: ночь с пятницы на субботу — ещё выходной", () => {
   // 02:00 МСК субботы — торговый день ещё пятничный, ключ дня это и говорит.
-  const block = buildDayOffBlock(new Date("2026-10-09T23:00:00Z"), "2026-10-09", CONFIG);
+  const block = buildDayOffBlock(new Date("2026-12-11T23:00:00Z"), "2026-12-11", CONFIG);
   assert.ok(block);
-  assert.deepEqual(block.until, new Date("2026-10-10T04:00:00Z"));
+  assert.deepEqual(block.until, new Date("2026-12-12T04:00:00Z"));
+});
+
+test("buildDayOffBlock: вторник — выходной с 08.12.2026 (просьба пользователя 07.12)", () => {
+  // 2026-12-08 — первый выходной вторник; закрыт до 07:00 МСК среды.
+  const block = buildDayOffBlock(new Date("2026-12-08T09:00:00Z"), "2026-12-08", CONFIG);
+  assert.ok(block);
+  assert.equal(block.type, "weekday_day_off");
+  assert.equal(block.reason, "Вторник — выходной. Сегодня можно отдохнуть");
+  assert.deepEqual(block.until, new Date("2026-12-09T04:00:00Z"));
+  assert.ok(block.reason.length <= 60);
+});
+
+test("buildDayOffBlock: вторники до даты включения остаются рабочими", () => {
+  // Дата включения нужна календарю: он красит прошлые дни, и без неё все вторники
+  // истории стали бы серыми задним числом. 2026-10-13 и 2026-12-01 — вторники.
+  assert.equal(buildDayOffBlock(new Date("2026-10-13T09:00:00Z"), "2026-10-13", CONFIG), null);
+  assert.equal(buildDayOffBlock(new Date("2026-12-01T09:00:00Z"), "2026-12-01", CONFIG), null);
+  // У пятницы своя дата включения (06.11.2026) — октябрьские пятницы тоже рабочие.
+  assert.equal(buildDayOffBlock(new Date("2026-10-09T09:00:00Z"), "2026-10-09", CONFIG), null);
 });
 
 test("buildDayOffBlock: рабочие дни и битый ключ — null", () => {
-  assert.equal(buildDayOffBlock(new Date("2026-10-12T09:00:00Z"), "2026-10-12", CONFIG), null);
-  assert.equal(buildDayOffBlock(new Date("2026-10-17T09:00:00Z"), "2026-10-17", CONFIG), null);
-  assert.equal(buildDayOffBlock(new Date("2026-10-09T09:00:00Z"), "не дата", CONFIG), null);
+  assert.equal(buildDayOffBlock(new Date("2026-12-07T09:00:00Z"), "2026-12-07", CONFIG), null);
+  assert.equal(buildDayOffBlock(new Date("2026-12-12T09:00:00Z"), "2026-12-12", CONFIG), null);
+  assert.equal(buildDayOffBlock(new Date("2026-12-11T09:00:00Z"), "не дата", CONFIG), null);
 });
 
 // --- Правило #22 (18.11.2026): первая сделка дня — тейк ≥ 2R → день закрыт ---

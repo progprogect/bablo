@@ -52,13 +52,6 @@ export type CalendarDay = {
   future: boolean;
 };
 
-/**
- * С какого дня пятница стала выходной (правило #19, 06.11.2026). До этой даты пятницы
- * были обычными торговыми днями, и красить их серым в сентябрьском календаре значило бы
- * сочинять историю: день без сделок там — просто день без сделок.
- */
-export const WEEKLY_DAY_OFF_SINCE_DAY = "2026-11-06";
-
 /** Строка закрытой сделки из БД: numeric приходит строками. */
 export type ClosedTradeRowForCalendar = {
   closedAt: Date | null;
@@ -156,7 +149,10 @@ function toOutcomeDays(byDay: Map<string, DayAggregate>): OutcomeDay[] {
 function isDayOff(dayKey: string, traded: boolean, streakDayOffs: Set<string>): boolean {
   if (traded) return false;
   if (streakDayOffs.has(dayKey)) return true;
-  return dayKey >= WEEKLY_DAY_OFF_SINCE_DAY && dayOffWeekdayName(dayKey) !== null;
+  // dayOffWeekdayName сам знает, с какого дня действует каждый выходной (risk/limits.ts):
+  // до своей даты включения пятницы и вторники были обычными днями, и красить их серым
+  // задним числом значило бы сочинять историю.
+  return dayOffWeekdayName(dayKey) !== null;
 }
 
 /**
