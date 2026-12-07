@@ -168,7 +168,9 @@ export function Dashboard() {
                 }
                 blockedReason={selectedAssetSlLock?.reason ?? null}
                 onOpened={(result) => {
-                  setNotice(result.slWarning);
+                  // Шорт открывается сразу с тейком 2R (08.12.2026): если он не встал,
+                  // предупреждение важнее — карточка покажет шаг 2, и надо понимать, почему.
+                  setNotice(result.tpWarning ?? result.slWarning);
                   handleTradeUpdated({
                     ...result.trade,
                     liquidationPrice: null,

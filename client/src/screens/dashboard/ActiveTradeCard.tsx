@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { ApiError, closePartialRequest, closeTradeRequest, setTakeProfitRequest } from "../../api/client";
+import {
+  ApiError,
+  changeTpPresetRequest,
+  closePartialRequest,
+  closeTradeRequest,
+  setTakeProfitRequest,
+} from "../../api/client";
 import type { ActiveTradeView, TradeSide } from "../../api/types";
 import { formatPrice, formatSignedUsd, trimTrailingZeros } from "../../lib/format";
 
@@ -18,6 +24,12 @@ const PARTIAL_TP_REQUIRED_MIN_RATIO = 5;
 /** Допуск сравнения R/R с порогом — синхрон с server RR_LIMIT_TOLERANCE (правило #11). */
 const RR_LIMIT_TOLERANCE = 0.05;
 const PARTIAL_TP_MAX_RATIO = 3;
+/**
+ * Цели, на которые тейк открытой сделки меняется кнопками, — синхрон с server
+ * TP_CHANGE_PRESETS (просьба пользователя от 08.12.2026: «Поменять TP на 3R» и «на 1R»
+ * рядом с автоматическими 2R у шорта).
+ */
+const TP_CHANGE_PRESETS = ["1/1", "1/2", "1/3"];
 
 /** "1/2" → 2, "1/1.5" → 1.5. Держим в синхроне с server/src/trades/math.ts. */
 function parseRRRatio(preset: string): number | null {
@@ -167,6 +179,38 @@ export function ActiveTradeCard({
    */
   const [confirmingAction, setConfirmingAction] = useState<"partial" | "close" | null>(null);
 
+  /**
+   * Быстрая смена цели у открытой сделки (просьба пользователя от 08.12.2026). Нужна
+   * прежде всего шортам: они открываются с автоматическим тейком 2R, без шага 2, и
+   * поменять цель больше негде. Лонгам цель задаёт сам шаг 2, поэтому строка им не нужна.
+   *
+   * Подтверждения тут нет намеренно, в отличие от закрытий: перестановка тейка обратима
+   * одним тапом по соседней кнопке, а цена ждать не будет.
+   */
+  const [changingPreset, setChangingPreset] = useState<string | null>(null);
+  const showTpPresets = trade.side === "short" && isFullyConfigured && !trade.positionFlat;
+  const currentRatio = trade.rrPreset ? parseRRRatio(trade.rrPreset) : null;
+  const tpPresetOptions = TP_CHANGE_PRESETS.filter((preset) => {
+    const ratio = parseRRRatio(preset);
+    if (ratio === null || ratio === currentRatio) return false;
+    // Правило #11: после стопа цель не дальше 1/2 — сервер откажет, и кнопку лучше не
+    // показывать вовсе, чем ловить ею ошибку.
+    return maxTpRatio === null || ratio <= maxTpRatio + RR_LIMIT_TOLERANCE;
+  });
+
+  async function handleChangeTpPreset(preset: string) {
+    setCloseError(null);
+    setChangingPreset(preset);
+    try {
+      const { trade: updated } = await changeTpPresetRequest(trade.id, preset);
+      onUpdated({ ...trade, ...updated });
+    } catch (err) {
+      setCloseError(err instanceof ApiError ? err.message : "Не удалось поменять тейк");
+    } finally {
+      setChangingPreset(null);
+    }
+  }
+
   async function handleClosePartial() {
     setConfirmingAction(null);
     setCloseError(null);
@@ -280,6 +324,36 @@ export function ActiveTradeCard({
           onUpdated={onUpdated}
           onWarning={setPartialTpWarning}
         />
+      )}
+
+      {/* Смена цели одной строкой: слева текущая, справа — кнопки на остальные. Это
+          компактнее «Редактировать» с выпадающим списком (просьба пользователя от
+          08.12.2026 допускала оба варианта) и короче на один тап. */}
+      {showTpPresets && tpPresetOptions.length > 0 && (
+        <div className="flex items-center justify-between gap-2 border-t border-line pt-3 text-xs">
+          <span className="text-slate-500">
+            Тейк{currentRatio !== null ? ` ${trimTrailingZeros(currentRatio, 1)}R` : ""}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="text-slate-400">поменять на</span>
+            {tpPresetOptions.map((preset) => {
+              const ratio = parseRRRatio(preset);
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={changingPreset !== null || isClosing || isClosingPartial}
+                  onClick={() => handleChangeTpPreset(preset)}
+                  className="rounded-full border border-line px-2.5 py-1 font-medium text-accent disabled:opacity-50"
+                >
+                  {changingPreset === preset
+                    ? "…"
+                    : `${ratio !== null ? trimTrailingZeros(ratio, 1) : preset}R`}
+                </button>
+              );
+            })}
+          </span>
+        </div>
       )}
 
       {/* Закрытия — кликабельный текст, не крупные кнопки (просьба пользователя от

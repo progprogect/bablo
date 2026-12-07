@@ -258,6 +258,8 @@ export type BingxKeyStatus = {
 export type OpenTradeResult = {
   trade: Trade;
   slWarning: string | null;
+  /** Шорт открыт, но автоматический тейк 2R не встал — показываем шаг 2 как у лонга. */
+  tpWarning?: string | null;
 };
 
 export type SetTakeProfitResult = {

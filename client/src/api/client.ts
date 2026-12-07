@@ -383,6 +383,16 @@ export const subscribePushRequest = (subscription: PushSubscriptionJSON) =>
 export const unsubscribePushRequest = (endpoint: string) =>
   request<void>("/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint }) });
 
+/**
+ * Быстрая смена цели открытой сделки на 1R / 2R / 3R — кнопки в карточке активной сделки.
+ * Старый тейк на бирже снимается, новый встаёт на тот же объём.
+ */
+export const changeTpPresetRequest = (tradeId: number, rrPreset: string) =>
+  request<{ trade: ActiveTradeView; warning: string | null }>(`/trades/${tradeId}/tp-preset`, {
+    method: "PATCH",
+    body: JSON.stringify({ rrPreset }),
+  });
+
 /** Календарь месяца: R по дням и выходные (экран «Статистика» → кнопка «Календарь»). */
 export const getTradingCalendar = (year: number, month: number) =>
   request<TradingCalendar>(`/stats/calendar?year=${year}&month=${month}`);

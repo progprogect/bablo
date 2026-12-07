@@ -4,6 +4,7 @@ import {
   openTrade,
   setTakeProfit,
   closeTrade,
+  changeTakeProfitPreset,
   closePartialToBreakeven,
   getActiveTradeView,
   TradeError,
@@ -397,6 +398,37 @@ export async function registerTradeRoutes(app: FastifyInstance): Promise<void> {
         return;
       }
       return withOutcome(updated);
+    },
+  );
+
+  /**
+   * Быстрая смена цели у открытой сделки: 1R / 2R / 3R (просьба пользователя от
+   * 08.12.2026 — кнопки в карточке рядом с закрытиями). В отличие от PATCH /tp, который
+   * ставит цель один раз, здесь тейк заменяется: старый ордер снимается, новый встаёт на
+   * тот же объём.
+   */
+  app.patch<{ Params: { id: string }; Body: { rrPreset?: string } }>(
+    "/trades/:id/tp-preset",
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      if (!Number.isInteger(id)) {
+        reply.code(400).send({ error: "Некорректный id" });
+        return;
+      }
+      const rrPreset = request.body?.rrPreset;
+      if (typeof rrPreset !== "string" || rrPreset === "") {
+        reply.code(400).send({ error: "Укажите rrPreset" });
+        return;
+      }
+      try {
+        return await changeTakeProfitPreset(id, rrPreset);
+      } catch (error) {
+        if (error instanceof TradeError) {
+          reply.code(error.status).send({ error: error.message });
+          return;
+        }
+        throw error;
+      }
     },
   );
 
