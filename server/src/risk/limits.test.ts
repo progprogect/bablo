@@ -387,15 +387,19 @@ test("evaluateDailyLimitBlocks: один стоп во вторник закры
   assert.ok(stopBlock.reason.length <= 60);
 });
 
-test("evaluateDailyLimitBlocks: тейк во вторник день не закрывает", () => {
-  // Вторник устроен как суббота, а не как понедельник: прибыль торговлю не обрывает.
+test("evaluateDailyLimitBlocks: тейк во вторник закрывает день — как в понедельник", () => {
+  // Просьба пользователя от 07.12.2026: с этого дня вторник устроен как понедельник, а не
+  // как суббота, — день закрывает любой первый результат, в том числе прибыльный.
   const blocks = evaluateDailyLimitBlocks(
     new Date("2026-10-13T10:00:00Z"),
     counters({ sumR: 2, tpCount: 1 }),
     CONFIG,
     "2026-10-13",
   );
-  assert.deepEqual(blocks, []);
+  const takeBlock = blocks.find((block) => block.type === "daily_take_profits");
+  assert.ok(takeBlock);
+  assert.match(takeBlock.reason, /Тейк во вторник/);
+  assert.ok(takeBlock.reason.length <= 60);
 });
 
 test("evaluateDailyLimitBlocks: два стопа в понедельник — обычный текст, не про день недели", () => {
@@ -422,10 +426,11 @@ test("evaluateDailyLimitBlocks: причина про день недели по
   }
 });
 
-test("dayTakeLimitForDayKey: лимит тейков есть только в ПН и ПТ", () => {
+test("dayTakeLimitForDayKey: лимит тейков есть в ПН, ВТ и ПТ", () => {
   assert.equal(dayTakeLimitForDayKey("2026-10-12"), 1); // понедельник
+  assert.equal(dayTakeLimitForDayKey("2026-10-13"), 1); // вторник (с 07.12.2026)
   assert.equal(dayTakeLimitForDayKey("2026-10-16"), 1); // пятница
-  assert.equal(dayTakeLimitForDayKey("2026-10-13"), null); // вторник
+  assert.equal(dayTakeLimitForDayKey("2026-10-14"), null); // среда
   assert.equal(dayTakeLimitForDayKey("2026-10-18"), null); // воскресенье
   // Суббота (правило #17) ужесточает только стопы — тейки день не закрывают.
   assert.equal(dayTakeLimitForDayKey("2026-10-17"), null);
@@ -460,12 +465,14 @@ test("evaluateDailyLimitBlocks: тейк в пятницу закрывает д
   assert.match(takeBlock.reason, /Тейк в пятницу/);
 });
 
-test("evaluateDailyLimitBlocks: один тейк во вторник день не закрывает", () => {
+test("evaluateDailyLimitBlocks: один тейк в субботу день не закрывает", () => {
+  // Суббота осталась единственным днём, где жёстче только лимит стопов (правило #17);
+  // вторник ушёл к понедельнику 07.12.2026. 2026-10-17 — суббота.
   const blocks = evaluateDailyLimitBlocks(
-    new Date("2026-10-13T10:00:00Z"),
+    new Date("2026-10-17T10:00:00Z"),
     counters({ sumR: 1, tpCount: 1 }),
     CONFIG,
-    "2026-10-13",
+    "2026-10-17",
   );
   assert.equal(blocks.some((block) => block.type === "daily_take_profits"), false);
 });
