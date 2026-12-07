@@ -14,7 +14,7 @@ const MANAGED_TYPES: BlockType[] = [
   "daily_take_profits",
   "daily_mixed_outcomes",
   "first_strong_tp",
-  "sunday_first_stop",
+  "first_stop_closes_day",
   "asset_sl_today",
 ];
 
@@ -31,6 +31,9 @@ const RETIRED_TYPES: string[] = [
   // Лестница пауз (правило #14) отменена 17.11.2026 — её заменили правила #20/#21
   // (risk/streakDaysOff.ts); лок, поставленный до выката, снимается при пересборке.
   "stop_chain",
+  // Правило #23 переименовано 07.12.2026, когда к воскресенью добавилась пятница:
+  // sunday_first_stop → first_stop_closes_day.
+  "sunday_first_stop",
 ];
 
 export async function listActiveLocks(now: Date = new Date()): Promise<RiskLockRow[]> {

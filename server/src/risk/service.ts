@@ -30,7 +30,7 @@ import {
   evaluateCooldownBlock,
   evaluateDailyLimitBlocks,
   evaluateFirstTradeStrongTpBlock,
-  evaluateSundayFirstStopBlock,
+  evaluateFirstStopClosesDayBlock,
   isGlobalBlock,
   isStrongTakeProfit,
   MAX_RR_AFTER_STOP,
@@ -539,15 +539,15 @@ function buildManagedBlocks(input: {
   if (firstStrongTpBlock) {
     blocks.push(firstStrongTpBlock);
   }
-  // Правило #23: первая сделка воскресенья закрыта стопом — день закрыт.
-  const sundayFirstStopBlock = evaluateSundayFirstStopBlock(
+  // Правило #23: первая сделка дня закрыта стопом — день закрыт (ПТ и ВС).
+  const firstStopClosesDayBlock = evaluateFirstStopClosesDayBlock(
     input.now,
     input.firstTradeToday,
     input.settings,
     dayKey,
   );
-  if (sundayFirstStopBlock) {
-    blocks.push(sundayFirstStopBlock);
+  if (firstStopClosesDayBlock) {
+    blocks.push(firstStopClosesDayBlock);
   }
   const cooldownBlock = evaluateCooldownBlock(
     input.now,
