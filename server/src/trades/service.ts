@@ -122,22 +122,26 @@ export type OpenTradeResult = {
   /** Если не null — позиция ОТКРЫТА на бирже, но SL выставить не удалось (нужно ручное действие). */
   slWarning: string | null;
   /**
-   * Если не null — шорт открыт, но автоматический тейк 2R не встал (см.
-   * SHORT_AUTO_TP_PRESET). Сделка при этом живёт обычной жизнью: клиент покажет шаг 2 и
-   * даст выставить тейк руками, как у лонга.
+   * Если не null — позиция открыта, но автоматический тейк не встал (см. AUTO_TP_PRESET).
+   * Сделка при этом живёт обычной жизнью: клиент покажет шаг 2 и даст выставить тейк
+   * руками.
    */
   tpWarning?: string | null;
 };
 
 /**
- * Тейк, который шорт получает сразу при открытии (просьба пользователя от 08.12.2026):
- * «для short сделок не показывать шаг с выбором R — сразу открывать сделку с тейком 2R».
- * Лонги шага 2 не лишились: там выбор цели остался ручным.
+ * Тейк, который сделка получает сразу при открытии, — свой у каждой стороны (просьбы
+ * пользователя от 08.12.2026): шорт открывается с 2R, лонг — с 1R. Шага с выбором R при
+ * входе больше нет ни там, ни там: объём и SL → сделка уже с целью.
  *
  * Поменять цель после открытия можно кнопками в карточке сделки
- * (`changeTakeProfitPreset`), поэтому автоматический выбор ничего не запирает.
+ * (`changeTakeProfitPreset`), поэтому автоматический выбор ничего не запирает: у шорта
+ * рядом стоят 1R и 3R, у лонга — 2R и 3R.
  */
-export const SHORT_AUTO_TP_PRESET = "1/2";
+export const AUTO_TP_PRESET: Record<TradeSide, string> = {
+  long: "1/1",
+  short: "1/2",
+};
 
 /**
  * Открывает сделку: market-вход + немедленный SL. SL валидируется против свежей
@@ -303,28 +307,27 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
     startTracking(trade);
     eventBus.emitTyped("refresh", { reason: "trade.opened" });
 
-    // Шорт получает тейк сразу, без шага 2 (просьба пользователя от 08.12.2026).
-    // Best-effort: позиция и стоп уже стоят, и неудача с тейком не должна выглядеть как
-    // неудача входа — вернём сделку без тейка и предупреждение, а клиент покажет
-    // обычный шаг 2.
-    if (input.side === "short") {
-      try {
-        const withTp = await setTakeProfit(trade.id, { rrPreset: SHORT_AUTO_TP_PRESET });
-        return { trade: withTp.trade, slWarning, tpWarning: null };
-      } catch (error) {
-        logBingxFailure("автоматический TP 2R для шорта", error);
-        return {
-          trade,
-          slWarning,
-          tpWarning: bingxMessage(
-            error,
-            "Шорт открыт, но тейк 2R не выставился — задайте его вручную",
-          ),
-        };
-      }
+    // Тейк ставится сразу, без шага 2 (просьбы пользователя от 08.12.2026): шорту 2R,
+    // лонгу 1R. Best-effort: позиция и стоп уже стоят, и неудача с тейком не должна
+    // выглядеть как неудача входа — вернём сделку без тейка и предупреждение, а клиент
+    // покажет обычный шаг 2.
+    const autoPreset = AUTO_TP_PRESET[input.side];
+    try {
+      const withTp = await setTakeProfit(trade.id, { rrPreset: autoPreset });
+      return { trade: withTp.trade, slWarning, tpWarning: null };
+    } catch (error) {
+      logBingxFailure(`автоматический TP ${autoPreset} при открытии`, error);
+      const label = input.side === "short" ? "Шорт" : "Лонг";
+      const ratio = parseRRRatio(autoPreset);
+      return {
+        trade,
+        slWarning,
+        tpWarning: bingxMessage(
+          error,
+          `${label} открыт, но тейк ${ratio ?? autoPreset}R не выставился — задайте его вручную`,
+        ),
+      };
     }
-
-    return { trade, slWarning, tpWarning: null };
   } catch {
     throw new TradeError(
       "Позиция открыта на бирже, но не удалось сохранить сделку в приложении — проверьте позицию на BingX вручную",
