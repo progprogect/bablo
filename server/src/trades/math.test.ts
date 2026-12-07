@@ -327,3 +327,14 @@ test("пресеты частичной фиксации: 1/1.9 доступен
     assert.ok(ratio <= PARTIAL_TP_MAX_RATIO, preset);
   }
 });
+
+test("цели быстрой смены тейка: 1R/2R/3R разбираются и доступны для выбора", () => {
+  // Кнопки в карточке активной сделки (просьба пользователя от 08.12.2026). Шорт
+  // открывается с 2R автоматически, 1R и 3R ставятся теми же кнопками.
+  for (const preset of ["1/1", "1/2", "1/3"]) {
+    assert.ok(isSelectableTpPreset(preset), preset);
+    assert.ok(parseRRRatio(preset) !== null, preset);
+  }
+  // Автотейк шорта — ровно 2R.
+  assert.equal(parseRRRatio("1/2"), 2);
+});

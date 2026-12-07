@@ -44,6 +44,7 @@ import {
 import { startTracking, stopTracking } from "../tracker/activeTradeTracker.js";
 import {
   computePartialTpQuantity,
+  computeRemainderQuantity,
   computeResultFromPrices,
   computeRiskUsd,
   computeTakeProfitPrice,
@@ -120,7 +121,23 @@ export type OpenTradeResult = {
   trade: Trade;
   /** Если не null — позиция ОТКРЫТА на бирже, но SL выставить не удалось (нужно ручное действие). */
   slWarning: string | null;
+  /**
+   * Если не null — шорт открыт, но автоматический тейк 2R не встал (см.
+   * SHORT_AUTO_TP_PRESET). Сделка при этом живёт обычной жизнью: клиент покажет шаг 2 и
+   * даст выставить тейк руками, как у лонга.
+   */
+  tpWarning?: string | null;
 };
+
+/**
+ * Тейк, который шорт получает сразу при открытии (просьба пользователя от 08.12.2026):
+ * «для short сделок не показывать шаг с выбором R — сразу открывать сделку с тейком 2R».
+ * Лонги шага 2 не лишились: там выбор цели остался ручным.
+ *
+ * Поменять цель после открытия можно кнопками в карточке сделки
+ * (`changeTakeProfitPreset`), поэтому автоматический выбор ничего не запирает.
+ */
+export const SHORT_AUTO_TP_PRESET = "1/2";
 
 /**
  * Открывает сделку: market-вход + немедленный SL. SL валидируется против свежей
@@ -285,7 +302,29 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
     });
     startTracking(trade);
     eventBus.emitTyped("refresh", { reason: "trade.opened" });
-    return { trade, slWarning };
+
+    // Шорт получает тейк сразу, без шага 2 (просьба пользователя от 08.12.2026).
+    // Best-effort: позиция и стоп уже стоят, и неудача с тейком не должна выглядеть как
+    // неудача входа — вернём сделку без тейка и предупреждение, а клиент покажет
+    // обычный шаг 2.
+    if (input.side === "short") {
+      try {
+        const withTp = await setTakeProfit(trade.id, { rrPreset: SHORT_AUTO_TP_PRESET });
+        return { trade: withTp.trade, slWarning, tpWarning: null };
+      } catch (error) {
+        logBingxFailure("автоматический TP 2R для шорта", error);
+        return {
+          trade,
+          slWarning,
+          tpWarning: bingxMessage(
+            error,
+            "Шорт открыт, но тейк 2R не выставился — задайте его вручную",
+          ),
+        };
+      }
+    }
+
+    return { trade, slWarning, tpWarning: null };
   } catch {
     throw new TradeError(
       "Позиция открыта на бирже, но не удалось сохранить сделку в приложении — проверьте позицию на BingX вручную",
@@ -1256,6 +1295,120 @@ export type ClosePartialResult = {
  * итога сделки (computeResult) и статистика уже умеют складывать частичный PnL с
  * финальным закрытием остатка — отдельного пути подсчёта не появляется.
  */
+/**
+ * Пресеты, на которые тейк активной сделки можно переставить кнопками в карточке
+ * (просьба пользователя от 08.12.2026: «Поменять TP на 3R» и «Поменять TP на 1R» рядом с
+ * автоматическими 2R у шорта). Набор узкий намеренно: это быстрые кнопки у открытой
+ * позиции, а не полноценный выбор цели — его место на шаге 2 при открытии.
+ */
+export const TP_CHANGE_PRESETS = ["1/1", "1/2", "1/3"] as const;
+
+export type ChangeTakeProfitResult = {
+  trade: Trade;
+  /** Если не null — новый тейк встал, но что-то рядом пошло не так (сейчас не используется). */
+  warning: string | null;
+};
+
+/**
+ * Переставляет тейк активной сделки на другой пресет R. В отличие от `setTakeProfit`
+ * (который ставит цель один раз и отказывается работать с уже настроенной сделкой), здесь
+ * тейк ЗАМЕНЯЕТСЯ: старый ордер снимается, новый выставляется на тот же объём.
+ *
+ * Объём берётся с учётом частичной фиксации: если она уже исполнилась или висит ордером,
+ * основной тейк стоит на остатке — и новый должен встать на него же, иначе reduceOnly-
+ * ордер окажется больше позиции.
+ *
+ * Цена считается от ФАКТИЧЕСКОЙ цены входа и текущего стопа — тех же чисел, что видит
+ * карточка сделки. `tpPriceInitial` при этом не трогается: это план входа, и статистика
+ * «куда целились изначально» должна остаться honest.
+ */
+export async function changeTakeProfitPreset(
+  tradeId: number,
+  rrPreset: string,
+): Promise<ChangeTakeProfitResult> {
+  const trade = await getTradeById(tradeId);
+  if (!trade || trade.status !== "active") {
+    throw new TradeError("Активная сделка не найдена", 404);
+  }
+  if (trade.tpPrice == null) {
+    throw new TradeError("Тейк ещё не выставлен — задайте его на шаге 2");
+  }
+  if (!(TP_CHANGE_PRESETS as readonly string[]).includes(rrPreset)) {
+    throw new TradeError("Этим действием тейк можно поменять только на 1R, 2R или 3R");
+  }
+  const ratio = parseRRRatio(rrPreset);
+  if (ratio === null || !isSelectableTpPreset(rrPreset)) {
+    throw new TradeError("Некорректный пресет соотношения риск/прибыль");
+  }
+
+  const entryPrice = Number(trade.entryPrice);
+  const slPrice = Number(trade.slPrice);
+  const side = trade.side as TradeSide;
+  if (!Number.isFinite(entryPrice) || !Number.isFinite(slPrice)) {
+    throw new TradeError("У сделки нет цены входа или стопа — тейк пересчитать не от чего");
+  }
+
+  // Правило #11 (docs/RISK_ENGINE.md): после стопа цель не дальше 1/2 — то же условие,
+  // что и при первой постановке тейка. Иначе кнопкой «3R» можно было бы обойти правило.
+  if (!isTpRatioAllowed(ratio, true) && (await previousTradeWasStop())) {
+    throw new TradeError(
+      `Предыдущая сделка закрылась по стопу — сейчас цель не дальше R/R 1/${MAX_RR_AFTER_STOP}`,
+    );
+  }
+
+  const newTpPrice = computeTakeProfitPrice(entryPrice, slPrice, side, ratio);
+  if (!isValidTakeProfit(entryPrice, newTpPrice, side)) {
+    throw new TradeError(side === "long" ? "TP должен быть выше цены входа" : "TP должен быть ниже цены входа");
+  }
+
+  const credentials = await getBingxCredentials();
+  if (!credentials) {
+    throw new TradeError("Ключи BingX не настроены");
+  }
+
+  const orderIds = (trade.bingxOrderIds as Record<string, string | number> | null) ?? {};
+  const totalQuantity = Number(trade.quantity);
+  const partialQuantity = trade.partialTpQuantity !== null ? Number(trade.partialTpQuantity) : null;
+  const quantity =
+    partialQuantity !== null && partialQuantity > 0 && partialQuantity < totalQuantity
+      ? computeRemainderQuantity(totalQuantity, partialQuantity)
+      : totalQuantity;
+
+  const exitSide: OrderSide = side === "long" ? "SELL" : "BUY";
+  const replaced = await replaceConditionalOrder(credentials, {
+    symbol: trade.symbol,
+    exitSide,
+    type: "LIMIT",
+    oldOrderId: orderIds.tp,
+    oldStopPrice: Number(trade.tpPrice),
+    newStopPrice: newTpPrice,
+    quantity,
+    failureMessage: "Не удалось поменять тейк на бирже — проверьте ордера на BingX вручную",
+  });
+
+  if (!replaced.ok) {
+    // Старый тейк либо остался, либо восстановлен новым ордером: сохраняем его id, иначе
+    // в БД останется мёртвый и исполнение тейка не определится по WS.
+    if (replaced.restoredOrderId !== null) {
+      await updateTrade(trade.id, {
+        bingxOrderIds: { ...orderIds, tp: replaced.restoredOrderId },
+      }).catch(() => {});
+    }
+    throw new TradeError(replaced.message, 502);
+  }
+
+  const updated = await updateTrade(trade.id, {
+    tpPrice: newTpPrice,
+    rrPreset,
+    bingxOrderIds: { ...orderIds, tp: replaced.orderId },
+  });
+  if (!updated) {
+    throw new TradeError("Сделка не найдена", 404);
+  }
+  eventBus.emitTyped("refresh", { reason: "trade.tpChanged" });
+  return { trade: updated, warning: null };
+}
+
 export async function closePartialToBreakeven(tradeId: number): Promise<ClosePartialResult> {
   const trade = await getTradeById(tradeId);
   if (!trade || trade.status !== "active") {
