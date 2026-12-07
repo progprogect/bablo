@@ -5,7 +5,6 @@ import {
   setTakeProfit,
   closeTrade,
   changeTakeProfitPreset,
-  closePartialToBreakeven,
   getActiveTradeView,
   TradeError,
 } from "../trades/service.js";
@@ -431,24 +430,6 @@ export async function registerTradeRoutes(app: FastifyInstance): Promise<void> {
       }
     },
   );
-
-  // «Закрыть 70% по рынку и стоп на Б/У» — частичная фиксация рыночным ордером.
-  app.post<{ Params: { id: string } }>("/trades/:id/close-partial", async (request, reply) => {
-    const id = Number(request.params.id);
-    if (!Number.isInteger(id)) {
-      reply.code(400).send({ error: "Некорректный id" });
-      return;
-    }
-    try {
-      return await closePartialToBreakeven(id);
-    } catch (error) {
-      if (error instanceof TradeError) {
-        reply.code(error.status).send({ error: error.message });
-        return;
-      }
-      throw error;
-    }
-  });
 
   app.post<{ Params: { id: string } }>("/trades/:id/close", async (request, reply) => {
     const id = Number(request.params.id);

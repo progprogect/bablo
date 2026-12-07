@@ -1269,33 +1269,6 @@ export async function applyNightTakeProfitForActiveTrade(
 }
 
 /**
- * Ручное закрытие активной сделки: reduceOnly market-ордер, отмена оставшегося
- * SL/TP-ордера (иначе он останется висеть на бирже и может задеть будущую сделку
- * по тому же символу), запись результата и постфактум-фид в риск-движок.
- *
- * Реалтайм-детекция закрытия по SL/TP (см. realtime/reconcile.ts) обычно фиксирует
- * закрытие раньше, чем пользователь нажмёт эту кнопку. Но на случай задержки WS или
- * отключённого account-стрима — позиция может быть уже закрыта на бирже (сработал
- * стоп/тейк), а наша БД ещё считает сделку активной. Тогда не шлём повторный ордер
- * (биржа его отклонит, закрывать нечего), а фиксируем закрытие приближённо, чтобы
- * пользователь не оставался в дедлоке (не открыть новую сделку, не закрыть эту).
- */
-export type ClosePartialResult = {
-  trade: Trade;
-  /** Непустой — 70% закрыты, но часть перестановок не удалась: нужно проверить BingX. */
-  warnings: string[];
-};
-
-/**
- * «Закрыть 70% по рынку и стоп на Б/У» (запрос пользователя от 22.11.2026): фиксирует
- * 70% объёма рыночным ордером, остаток 30% защищает стопом на цене входа, а прежний тейк
- * пересобирается на остаток и продолжает действовать (решение пользователя).
- *
- * Закрытые 70% записываются в поля частичной фиксации (partialTp*): вся математика
- * итога сделки (computeResult) и статистика уже умеют складывать частичный PnL с
- * финальным закрытием остатка — отдельного пути подсчёта не появляется.
- */
-/**
  * Пресеты, на которые тейк активной сделки можно переставить кнопками в карточке
  * (просьба пользователя от 08.12.2026: «Поменять TP на 3R» и «Поменять TP на 1R» рядом с
  * автоматическими 2R у шорта). Набор узкий намеренно: это быстрые кнопки у открытой
@@ -1409,128 +1382,18 @@ export async function changeTakeProfitPreset(
   return { trade: updated, warning: null };
 }
 
-export async function closePartialToBreakeven(tradeId: number): Promise<ClosePartialResult> {
-  const trade = await getTradeById(tradeId);
-  if (!trade || trade.status !== "active") {
-    throw new TradeError("Активная сделка не найдена", 404);
-  }
-  if (trade.partialTpFilledAt) {
-    throw new TradeError("Частичная фиксация уже исполнена — 70% закрывать больше не от чего");
-  }
-  const entryPrice = Number(trade.entryPrice);
-  if (!(entryPrice > 0)) {
-    throw new TradeError("У сделки нет цены входа — стоп на безубыток поставить не от чего");
-  }
-  const credentials = await getBingxCredentials();
-  if (!credentials) {
-    throw new TradeError("Ключи BingX не настроены");
-  }
-
-  const side = trade.side as TradeSide;
-  const exitSide: OrderSide = side === "long" ? "SELL" : "BUY";
-  const totalQuantity = Number(trade.quantity);
-  const partialQuantity = computePartialTpQuantity(totalQuantity, decimalsOf(trade.quantity));
-  if (!(partialQuantity > 0) || partialQuantity >= totalQuantity) {
-    throw new TradeError("Объём позиции слишком мал для частичного закрытия");
-  }
-  const remainder = totalQuantity - partialQuantity;
-  const orderIds = { ...((trade.bingxOrderIds as Record<string, string | number> | null) ?? {}) };
-
-  // 1) 70% по рынку. До этого места сделка не изменена — отказ биржи просто возвращается.
-  let fillPrice: number;
-  try {
-    const closeOrder = await placeOrder(credentials, {
-      symbol: trade.symbol,
-      side: exitSide,
-      type: "MARKET",
-      quantity: partialQuantity,
-      reduceOnly: true,
-    });
-    fillPrice = closeOrder.avgPrice ? Number(closeOrder.avgPrice) : await getLatestPrice(trade.symbol);
-  } catch (error) {
-    logBingxFailure("закрытие 70% по рынку", error);
-    throw new TradeError(bingxMessage(error, "Не удалось закрыть 70% позиции на BingX"), 502);
-  }
-
-  // ВАЖНО: 70% уже закрыты на бирже. Всё ниже — best-effort перестановки и запись:
-  // ошибки собираются в предупреждения, а не роняют операцию.
-  const warnings: string[] = [];
-
-  // 2) Ожидающий ордер частичной фиксации больше не нужен: 70% только что сняты рынком.
-  if (orderIds.partialTp !== undefined) {
-    await cancelOrder(credentials, trade.symbol, orderIds.partialTp).catch(() => {
-      // мог уже исчезнуть — не критично
-    });
-    delete orderIds.partialTp;
-  }
-
-  // 3) Стоп остатка — на цену входа (безубыток).
-  let slMovedToBreakeven = false;
-  const movedSl = await replaceConditionalOrder(credentials, {
-    symbol: trade.symbol,
-    exitSide,
-    type: "STOP_MARKET",
-    oldOrderId: orderIds.sl,
-    oldStopPrice: trade.slPrice !== null ? Number(trade.slPrice) : null,
-    newStopPrice: entryPrice,
-    quantity: remainder,
-    failureMessage: "70% закрыты, но стоп на Б/У не выставлен — проверьте стоп на BingX вручную",
-  });
-  if (movedSl.ok) {
-    slMovedToBreakeven = true;
-    orderIds.sl = movedSl.orderId;
-  } else {
-    warnings.push(movedSl.message);
-    if (movedSl.restoredOrderId !== null) {
-      orderIds.sl = movedSl.restoredOrderId;
-    }
-  }
-
-  // 4) Тейк пересобирается на остаток (цена прежняя) — reduceOnly на полный объём после
-  // частичного закрытия биржа может отклонить, поэтому ордер перевыставляется явно.
-  if (trade.tpPrice !== null && orderIds.tp !== undefined) {
-    const tpPrice = Number(trade.tpPrice);
-    const movedTp = await replaceConditionalOrder(credentials, {
-      symbol: trade.symbol,
-      exitSide,
-      type: "LIMIT",
-      oldOrderId: orderIds.tp,
-      oldStopPrice: tpPrice,
-      newStopPrice: tpPrice,
-      quantity: remainder,
-      failureMessage: "70% закрыты, но тейк на остаток не перевыставлен — проверьте ордер на BingX",
-    });
-    if (movedTp.ok) {
-      orderIds.tp = movedTp.orderId;
-    } else {
-      warnings.push(movedTp.message);
-      if (movedTp.restoredOrderId !== null) {
-        orderIds.tp = movedTp.restoredOrderId;
-      }
-    }
-  }
-
-  // 5) Запись: закрытые 70% — это исполненная частичная фиксация по цене рынка.
-  const updated = await updateTrade(tradeId, {
-    partialTpPrice: fillPrice,
-    partialTpPercent: PARTIAL_TP_PERCENT,
-    partialTpQuantity: partialQuantity,
-    partialTpFilledAt: new Date(),
-    partialTpFillPrice: fillPrice,
-    ...(slMovedToBreakeven ? { slPrice: entryPrice } : {}),
-    bingxOrderIds: orderIds,
-  });
-  if (!updated) {
-    throw new TradeError(
-      "70% закрыты на бирже, но сохранить это в приложении не удалось — перезагрузите дашборд",
-      500,
-    );
-  }
-
-  eventBus.emitTyped("refresh", { reason: "trade.partialClosed" });
-  return { trade: updated, warnings };
-}
-
+/**
+ * Ручное закрытие активной сделки: reduceOnly market-ордер, отмена оставшегося
+ * SL/TP-ордера (иначе он останется висеть на бирже и может задеть будущую сделку
+ * по тому же символу), запись результата и постфактум-фид в риск-движок.
+ *
+ * Реалтайм-детекция закрытия по SL/TP (см. realtime/reconcile.ts) обычно фиксирует
+ * закрытие раньше, чем пользователь нажмёт эту кнопку. Но на случай задержки WS или
+ * отключённого account-стрима — позиция может быть уже закрыта на бирже (сработал
+ * стоп/тейк), а наша БД ещё считает сделку активной. Тогда не шлём повторный ордер
+ * (биржа его отклонит, закрывать нечего), а фиксируем закрытие приближённо, чтобы
+ * пользователь не оставался в дедлоке (не открыть новую сделку, не закрыть эту).
+ */
 export async function closeTrade(tradeId: number): Promise<Trade> {
   const trade = await getTradeById(tradeId);
   if (!trade || trade.status !== "active") {
