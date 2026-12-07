@@ -178,15 +178,16 @@ export function ActiveTradeCard({
   const [confirmingAction, setConfirmingAction] = useState<"close" | null>(null);
 
   /**
-   * Быстрая смена цели у открытой сделки (просьба пользователя от 08.12.2026). Нужна
-   * прежде всего шортам: они открываются с автоматическим тейком 2R, без шага 2, и
-   * поменять цель больше негде. Лонгам цель задаёт сам шаг 2, поэтому строка им не нужна.
+   * Быстрая смена цели у открытой сделки (просьбы пользователя от 08.12.2026). Нужна
+   * обеим сторонам: сделка открывается с автоматическим тейком (шорт 2R, лонг 1R), без
+   * шага 2, и поменять цель больше негде. Набор кнопок считается сам — показываются цели,
+   * отличные от текущей: у шорта это 1R и 3R, у лонга 2R и 3R.
    *
    * Подтверждения тут нет намеренно, в отличие от закрытий: перестановка тейка обратима
    * одним тапом по соседней кнопке, а цена ждать не будет.
    */
   const [changingPreset, setChangingPreset] = useState<string | null>(null);
-  const showTpPresets = trade.side === "short" && isFullyConfigured && !trade.positionFlat;
+  const showTpPresets = isFullyConfigured && !trade.positionFlat;
   const currentRatio = trade.rrPreset ? parseRRRatio(trade.rrPreset) : null;
   const tpPresetOptions = TP_CHANGE_PRESETS.filter((preset) => {
     const ratio = parseRRRatio(preset);
