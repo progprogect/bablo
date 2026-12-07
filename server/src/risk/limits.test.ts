@@ -9,7 +9,7 @@ import {
   evaluateCooldownBlock,
   evaluateDailyLimitBlocks,
   evaluateFirstTradeStrongTpBlock,
-  evaluateSundayFirstStopBlock,
+  evaluateFirstStopClosesDayBlock,
   isGlobalBlock,
   isStrongTakeProfit,
   isTpRatioAllowed,
@@ -284,16 +284,17 @@ test("buildVoluntaryPauseBlock: при нескольких глобальных
 // --- Правило #16 (10.10.2026, расширено 25.10.2026): в ПН и ПТ день закрывает
 // одна закрытая сделка — хоть стоп, хоть тейк ---
 
-test("dayStopLimitForDayKey: ПН, ВТ, ПТ и СБ — один стоп, остальные дни — два", () => {
-  // 2026-10-12 — понедельник, 2026-10-13 — вторник, 2026-10-16 — пятница,
-  // 2026-10-17 — суббота.
+test("dayStopLimitForDayKey: ПН, ВТ и СБ — один стоп, остальные дни — два", () => {
+  // 2026-10-12 — понедельник, 2026-10-13 — вторник, 2026-10-17 — суббота.
   assert.equal(dayStopLimitForDayKey("2026-10-12"), 1);
   assert.equal(dayStopLimitForDayKey("2026-10-13"), 1);
-  assert.equal(dayStopLimitForDayKey("2026-10-16"), 1);
   assert.equal(dayStopLimitForDayKey("2026-10-17"), 1);
   assert.equal(dayStopLimitForDayKey("2026-10-14"), 2); // среда
   assert.equal(dayStopLimitForDayKey("2026-10-15"), 2); // четверг
   assert.equal(dayStopLimitForDayKey("2026-10-18"), 2); // воскресенье
+  // Пятница вышла из правила #16 07.12.2026 вместе с возвращением в торговлю: лимит
+  // стопов у неё обычный, а день закрывает стоп ПЕРВОЙ сделкой (правило #23).
+  assert.equal(dayStopLimitForDayKey("2026-10-16"), 2);
 });
 
 test("dayStopLimitForDayKey: битый ключ дня не меняет лимит", () => {
@@ -312,16 +313,16 @@ test("evaluateDailyLimitBlocks: один стоп в понедельник за
   assert.equal(stopBlock.reason, "Стоп в понедельник — на сегодня всё");
 });
 
-test("evaluateDailyLimitBlocks: один стоп в пятницу закрывает день", () => {
+test("evaluateDailyLimitBlocks: один стоп в пятницу дневной лимит не исчерпывает", () => {
+  // С 07.12.2026 пятница — обычный день по лимитам (два стопа); торговлю в ней закрывает
+  // стоп ПЕРВОЙ сделкой, и это отдельное правило #23, а не дневной лимит.
   const blocks = evaluateDailyLimitBlocks(
     new Date("2026-10-16T10:00:00Z"),
     counters({ sumR: -1, slCount: 1 }),
     CONFIG,
     "2026-10-16",
   );
-  const stopBlock = blocks.find((block) => block.type === "daily_stop_losses");
-  assert.ok(stopBlock);
-  assert.match(stopBlock.reason, /Стоп в пятницу/);
+  assert.equal(blocks.some((block) => block.type === "daily_stop_losses"), false);
 });
 
 test("evaluateDailyLimitBlocks: один стоп в обычный день (среда) день не закрывает", () => {
@@ -426,10 +427,10 @@ test("evaluateDailyLimitBlocks: причина про день недели по
   }
 });
 
-test("dayTakeLimitForDayKey: лимит тейков есть в ПН, ВТ и ПТ", () => {
+test("dayTakeLimitForDayKey: лимит тейков есть в ПН и ВТ", () => {
   assert.equal(dayTakeLimitForDayKey("2026-10-12"), 1); // понедельник
   assert.equal(dayTakeLimitForDayKey("2026-10-13"), 1); // вторник (с 07.12.2026)
-  assert.equal(dayTakeLimitForDayKey("2026-10-16"), 1); // пятница
+  assert.equal(dayTakeLimitForDayKey("2026-10-16"), null); // пятница (с 07.12.2026)
   assert.equal(dayTakeLimitForDayKey("2026-10-14"), null); // среда
   assert.equal(dayTakeLimitForDayKey("2026-10-18"), null); // воскресенье
   // Суббота (правило #17) ужесточает только стопы — тейки день не закрывают.
@@ -452,17 +453,16 @@ test("evaluateDailyLimitBlocks: один тейк в понедельник за
   assert.equal(pickEffectiveBlock(blocks)?.type, "daily_take_profits");
 });
 
-test("evaluateDailyLimitBlocks: тейк в пятницу закрывает день при любом R", () => {
-  // Слабый тейк 0.9R: в обычный день он день не закрывает, в пятницу — закрывает.
+test("evaluateDailyLimitBlocks: тейк в пятницу день больше не закрывает", () => {
+  // До 07.12.2026 пятница жила по правилу #16 (любой первый результат закрывал день);
+  // вернувшись в торговлю, она получила только правило #23 — стоп первой сделкой.
   const blocks = evaluateDailyLimitBlocks(
     new Date("2026-10-16T10:00:00Z"),
     counters({ sumR: 0.9, tpCount: 1 }),
     CONFIG,
     "2026-10-16",
   );
-  const takeBlock = blocks.find((block) => block.type === "daily_take_profits");
-  assert.ok(takeBlock);
-  assert.match(takeBlock.reason, /Тейк в пятницу/);
+  assert.equal(blocks.some((block) => block.type === "daily_take_profits"), false);
 });
 
 test("evaluateDailyLimitBlocks: один тейк в субботу день не закрывает", () => {
@@ -515,21 +515,29 @@ test("evaluateDailyLimitBlocks: причина про тейк в ПН/ПТ по
 
 // --- Правило #19 (06.11.2026): пятница — выходной, торговля закрыта весь день ---
 
-test("buildDayOffBlock: пятница закрыта до сброса следующего дня", () => {
-  // 2026-12-11 — пятница; 12:00 МСК = 09:00 UTC, сброс в 07:00 МСК = 04:00 UTC субботы.
-  const block = buildDayOffBlock(new Date("2026-12-11T09:00:00Z"), "2026-12-11", CONFIG);
+test("buildDayOffBlock: пятница была выходной до 07.12.2026", () => {
+  // 2026-12-04 — последняя выходная пятница; 12:00 МСК = 09:00 UTC, сброс в 07:00 МСК.
+  const block = buildDayOffBlock(new Date("2026-12-04T09:00:00Z"), "2026-12-04", CONFIG);
   assert.ok(block);
   assert.equal(block.type, "weekday_day_off");
   assert.equal(block.reason, "Пятница — выходной. Сегодня можно отдохнуть");
-  assert.deepEqual(block.until, new Date("2026-12-12T04:00:00Z"));
+  assert.deepEqual(block.until, new Date("2026-12-05T04:00:00Z"));
   assert.ok(block.reason.length <= 60);
 });
 
-test("buildDayOffBlock: ночь с пятницы на субботу — ещё выходной", () => {
+test("buildDayOffBlock: ночь с выходной пятницы на субботу — ещё выходной", () => {
   // 02:00 МСК субботы — торговый день ещё пятничный, ключ дня это и говорит.
-  const block = buildDayOffBlock(new Date("2026-12-11T23:00:00Z"), "2026-12-11", CONFIG);
+  const block = buildDayOffBlock(new Date("2026-12-04T23:00:00Z"), "2026-12-04", CONFIG);
   assert.ok(block);
-  assert.deepEqual(block.until, new Date("2026-12-12T04:00:00Z"));
+  assert.deepEqual(block.until, new Date("2026-12-05T04:00:00Z"));
+});
+
+test("buildDayOffBlock: с 07.12.2026 пятница снова торговый день", () => {
+  // Просьба пользователя от 07.12.2026. Прошлые выходные пятницы при этом остаются
+  // выходными — их видно в календаре (история не переписывается).
+  assert.equal(buildDayOffBlock(new Date("2026-12-11T09:00:00Z"), "2026-12-11", CONFIG), null);
+  assert.equal(buildDayOffBlock(new Date("2026-12-18T09:00:00Z"), "2026-12-18", CONFIG), null);
+  assert.ok(buildDayOffBlock(new Date("2026-11-06T09:00:00Z"), "2026-11-06", CONFIG));
 });
 
 test("buildDayOffBlock: вторник — выходной с 08.12.2026 (просьба пользователя 07.12)", () => {
@@ -547,7 +555,7 @@ test("buildDayOffBlock: вторники до даты включения ост
   // истории стали бы серыми задним числом. 2026-10-13 и 2026-12-01 — вторники.
   assert.equal(buildDayOffBlock(new Date("2026-10-13T09:00:00Z"), "2026-10-13", CONFIG), null);
   assert.equal(buildDayOffBlock(new Date("2026-12-01T09:00:00Z"), "2026-12-01", CONFIG), null);
-  // У пятницы своя дата включения (06.11.2026) — октябрьские пятницы тоже рабочие.
+  // У пятницы свой интервал выходного (06.11–06.12.2026) — октябрьские пятницы рабочие.
   assert.equal(buildDayOffBlock(new Date("2026-10-09T09:00:00Z"), "2026-10-09", CONFIG), null);
 });
 
@@ -641,18 +649,18 @@ test("правило #22: в остальные дни и при битом кл
   );
 });
 
-// --- Правило #23 (22.11.2026): стоп первой сделкой в воскресенье → день закрыт ---
+// --- Правило #23: стоп первой сделкой закрывает день (ВС с 22.11.2026, ПТ с 07.12.2026) ---
 
 test("правило #23: стоп первой сделкой в воскресенье закрывает день до сброса", () => {
   // 2026-11-29 — воскресенье (уже после отсечки включения); 12:00 МСК = 09:00 UTC.
-  const block = evaluateSundayFirstStopBlock(
+  const block = evaluateFirstStopClosesDayBlock(
     new Date("2026-11-29T09:00:00Z"),
     { outcome: "sl" },
     CONFIG,
     "2026-11-29",
   );
   assert.ok(block);
-  assert.equal(block.type, "sunday_first_stop");
+  assert.equal(block.type, "first_stop_closes_day");
   assert.equal(block.reason, "Стоп первой сделкой в воскресенье — день закрыт");
   // «На день»: до сброса 07:00 МСК понедельника (04:00 UTC), без дополнительного выходного.
   assert.deepEqual(block.until, new Date("2026-11-30T04:00:00Z"));
@@ -661,20 +669,63 @@ test("правило #23: стоп первой сделкой в воскрес
 
 test("правило #23: тейк/БУ первой сделкой или отсутствие сделок день не закрывают", () => {
   const now = new Date("2026-11-29T09:00:00Z");
-  assert.equal(evaluateSundayFirstStopBlock(now, { outcome: "tp" }, CONFIG, "2026-11-29"), null);
-  assert.equal(evaluateSundayFirstStopBlock(now, { outcome: "be" }, CONFIG, "2026-11-29"), null);
-  assert.equal(evaluateSundayFirstStopBlock(now, { outcome: "other" }, CONFIG, "2026-11-29"), null);
-  assert.equal(evaluateSundayFirstStopBlock(now, null, CONFIG, "2026-11-29"), null);
+  assert.equal(evaluateFirstStopClosesDayBlock(now, { outcome: "tp" }, CONFIG, "2026-11-29"), null);
+  assert.equal(evaluateFirstStopClosesDayBlock(now, { outcome: "be" }, CONFIG, "2026-11-29"), null);
+  assert.equal(evaluateFirstStopClosesDayBlock(now, { outcome: "other" }, CONFIG, "2026-11-29"), null);
+  assert.equal(evaluateFirstStopClosesDayBlock(now, null, CONFIG, "2026-11-29"), null);
 });
 
-test("правило #23: действует только в воскресенье", () => {
+test("правило #23: действует только в ВС и ПТ", () => {
   // 2026-11-28 — суббота: там день закрывает любой стоп (правило #17), но не это правило.
   assert.equal(
-    evaluateSundayFirstStopBlock(
+    evaluateFirstStopClosesDayBlock(
       new Date("2026-11-28T09:00:00Z"),
       { outcome: "sl" },
       CONFIG,
       "2026-11-28",
+    ),
+    null,
+  );
+  // 2026-12-10 — четверг: обычный день, первый стоп даёт только час паузы.
+  assert.equal(
+    evaluateFirstStopClosesDayBlock(
+      new Date("2026-12-10T09:00:00Z"),
+      { outcome: "sl" },
+      CONFIG,
+      "2026-12-10",
+    ),
+    null,
+  );
+  assert.equal(
+    evaluateFirstStopClosesDayBlock(new Date("2026-12-11T09:00:00Z"), { outcome: "sl" }, CONFIG, "не дата"),
+    null,
+  );
+});
+
+test("правило #23: с 07.12.2026 пятница закрывается стопом первой сделки", () => {
+  // Пятница вернулась в торговлю (просьба пользователя от 07.12.2026) и получила то же
+  // правило, что у воскресенья. 2026-12-11 — первая рабочая пятница.
+  const block = evaluateFirstStopClosesDayBlock(
+    new Date("2026-12-11T09:00:00Z"),
+    { outcome: "sl" },
+    CONFIG,
+    "2026-12-11",
+  );
+  assert.ok(block);
+  assert.equal(block.type, "first_stop_closes_day");
+  assert.equal(block.reason, "Стоп первой сделкой в пятницу — день закрыт");
+  // Закрыт только этот день: сброс в 07:00 МСК субботы (04:00 UTC).
+  assert.deepEqual(block.until, new Date("2026-12-12T04:00:00Z"));
+  assert.ok(block.reason.length <= 60);
+
+  // Тейк первой сделкой пятницу не закрывает: правило #16 для неё снято вместе с
+  // выходным, а тейки день не закрывают нигде, кроме ПН и ВТ.
+  assert.equal(
+    evaluateFirstStopClosesDayBlock(
+      new Date("2026-12-11T09:00:00Z"),
+      { outcome: "tp" },
+      CONFIG,
+      "2026-12-11",
     ),
     null,
   );
@@ -684,7 +735,7 @@ test("правило #23: не задним числом — воскресен�
   // 22.11.2026 — воскресенье самого выката: стоп, сделанный до появления правила, не
   // должен закрыть остаток дня (та же логика, что отсечка правил #20/#21).
   assert.equal(
-    evaluateSundayFirstStopBlock(
+    evaluateFirstStopClosesDayBlock(
       new Date("2026-11-22T09:00:00Z"),
       { outcome: "sl" },
       CONFIG,
