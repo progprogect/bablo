@@ -293,13 +293,6 @@ export const setIntuitiveOutcomeRequest = (tradeId: number, outcome: "tp" | "sl"
     body: JSON.stringify({ intuitiveOutcome: outcome }),
   });
 
-/** «Закрыть 70% по рынку и стоп на Б/У». */
-export const closePartialRequest = (tradeId: number) =>
-  request<{ trade: Trade; warnings: string[] }>(`/trades/${tradeId}/close-partial`, {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
-
 export const getStats = () => request<StatsResponse>("/stats");
 
 // --- Дерево роста (Этап 6) ---

@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   ApiError,
   changeTpPresetRequest,
-  closePartialRequest,
   closeTradeRequest,
   setTakeProfitRequest,
 } from "../../api/client";
@@ -167,17 +166,16 @@ export function ActiveTradeCard({
   // Кнопка «Закрыть сделку» видна всегда (просьба пользователя от 22.11.2026; раньше после
   // настройки TP она пряталась и оставалась только аварийным путём при positionFlat).
   const showCloseButton = true;
-  // «Закрыть 70% по рынку и стоп на Б/У» — пока частичная фиксация ещё не исполнялась
-  // и позиция реально открыта.
-  const showClosePartialButton = isFullyConfigured && !trade.positionFlat && !trade.partialTpFilledAt;
-  const [isClosingPartial, setIsClosingPartial] = useState(false);
+  // Кнопка «Закрыть 70% по рынку и стоп на Б/У» жила 22.11–08.12.2026 и убрана по просьбе
+  // пользователя («она вообще не нужна»). Частичная фиксация ЛИМИТКОЙ на шаге 2 осталась:
+  // это другой механизм — уровень, заданный заранее, а не закрытие по рынку сейчас.
   /**
    * Инлайн-подтверждение «Вы уверены? да / нет» вместо window.confirm (просьба
    * пользователя от 22.11.2026): системный диалог iOS с «ОК/Отмена» выбивается из
    * приложения, а свой вопрос появляется на месте нажатой строки — вторая строка
    * остаётся видна, и понятно, что именно подтверждаешь.
    */
-  const [confirmingAction, setConfirmingAction] = useState<"partial" | "close" | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState<"close" | null>(null);
 
   /**
    * Быстрая смена цели у открытой сделки (просьба пользователя от 08.12.2026). Нужна
@@ -208,21 +206,6 @@ export function ActiveTradeCard({
       setCloseError(err instanceof ApiError ? err.message : "Не удалось поменять тейк");
     } finally {
       setChangingPreset(null);
-    }
-  }
-
-  async function handleClosePartial() {
-    setConfirmingAction(null);
-    setCloseError(null);
-    setIsClosingPartial(true);
-    try {
-      const { trade: updated, warnings } = await closePartialRequest(trade.id);
-      onUpdated({ ...trade, ...updated });
-      setPartialTpWarning(warnings.length > 0 ? warnings.join(" · ") : null);
-    } catch (err) {
-      setCloseError(err instanceof ApiError ? err.message : "Не удалось закрыть 70%");
-    } finally {
-      setIsClosingPartial(false);
     }
   }
 
@@ -342,7 +325,7 @@ export function ActiveTradeCard({
                 <button
                   key={preset}
                   type="button"
-                  disabled={changingPreset !== null || isClosing || isClosingPartial}
+                  disabled={changingPreset !== null || isClosing}
                   onClick={() => handleChangeTpPreset(preset)}
                   className="rounded-full border border-line px-2.5 py-1 font-medium text-accent disabled:opacity-50"
                 >
@@ -356,39 +339,9 @@ export function ActiveTradeCard({
         </div>
       )}
 
-      {/* Закрытия — кликабельный текст, не крупные кнопки (просьба пользователя от
+      {/* Закрытие — кликабельный текст, не крупная кнопка (просьба пользователя от
           22.11.2026): случайный тап по большой кнопке на боевом счёте страшнее, чем
           лишний взгляд в поисках строки. Тап заменяет строку вопросом «Вы уверены?». */}
-      {showClosePartialButton &&
-        (confirmingAction === "partial" ? (
-          <p className="py-1 text-center text-sm text-slate-600">
-            Вы уверены?{" "}
-            <button
-              type="button"
-              onClick={handleClosePartial}
-              className="font-medium text-accent underline underline-offset-2"
-            >
-              да
-            </button>
-            <span className="text-slate-400"> / </span>
-            <button
-              type="button"
-              onClick={() => setConfirmingAction(null)}
-              className="font-medium text-slate-500 underline underline-offset-2"
-            >
-              нет
-            </button>
-          </p>
-        ) : (
-          <button
-            type="button"
-            disabled={isClosingPartial || isClosing}
-            onClick={() => setConfirmingAction("partial")}
-            className="py-1 text-center text-sm font-medium text-accent underline-offset-2 hover:underline disabled:opacity-50"
-          >
-            {isClosingPartial ? "Закрываю 70%…" : "Закрыть 70% по рынку и стоп на Б/У"}
-          </button>
-        ))}
       {showCloseButton &&
         (confirmingAction === "close" ? (
           <p className="py-1 text-center text-sm text-slate-600">
@@ -412,7 +365,7 @@ export function ActiveTradeCard({
         ) : (
           <button
             type="button"
-            disabled={isClosing || isClosingPartial}
+            disabled={isClosing}
             onClick={() => setConfirmingAction("close")}
             className="py-1 text-center text-sm font-medium text-red-600 underline-offset-2 hover:underline disabled:opacity-50"
           >
