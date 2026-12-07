@@ -10,6 +10,7 @@ import {
   evaluateDailyLimitBlocks,
   evaluateFirstTradeStrongTpBlock,
   evaluateFirstStopClosesDayBlock,
+  evaluateWeekdayOffPlanCloseBlock,
   isGlobalBlock,
   isStrongTakeProfit,
   isTpRatioAllowed,
@@ -741,6 +742,79 @@ test("правило #23: не задним числом — воскресен�
       CONFIG,
       "2026-11-22",
     ),
+    null,
+  );
+});
+
+// --- Правило #24 (07.12.2026): в день «одного результата» закрытие не по плану тоже закрывает ---
+
+/** 2026-12-07 — понедельник, 2026-12-10 — четверг, 2026-12-13 — воскресенье. */
+const MONDAY = "2026-12-07";
+
+test("правило #24: сделка, закрытая вручную в понедельник, закрывает день", () => {
+  const block = evaluateWeekdayOffPlanCloseBlock(
+    new Date(`${MONDAY}T09:00:00Z`),
+    { outcome: "other", offPlan: true },
+    CONFIG,
+    MONDAY,
+  );
+  assert.ok(block);
+  assert.equal(block.type, "weekday_off_plan_close");
+  assert.equal(block.reason, "Сделка закрыта не по плану — на сегодня всё");
+  // Закрыт только этот день: сброс в 07:00 МСК вторника (04:00 UTC).
+  assert.deepEqual(block.until, new Date("2026-12-08T04:00:00Z"));
+  assert.ok(block.reason.length <= 60);
+});
+
+test("правило #24: безубыток вне плана тоже закрывает день, плановый стоп в БУ — нет", () => {
+  const now = new Date(`${MONDAY}T09:00:00Z`);
+  // Закрыла руками в ноль — исход «be», но сделка всё равно состоялась.
+  assert.ok(evaluateWeekdayOffPlanCloseBlock(now, { outcome: "be", offPlan: true }, CONFIG, MONDAY));
+  // Стоп, доехавший до безубытка: закрыт планом, и это правило его не касается — день
+  // закрывают дневные лимиты по своим счётчикам.
+  assert.equal(
+    evaluateWeekdayOffPlanCloseBlock(now, { outcome: "be", offPlan: false }, CONFIG, MONDAY),
+    null,
+  );
+});
+
+test("правило #24: тейк и стоп остаются за дневными лимитами, сделок нет — блока нет", () => {
+  const now = new Date(`${MONDAY}T09:00:00Z`);
+  assert.equal(
+    evaluateWeekdayOffPlanCloseBlock(now, { outcome: "tp", offPlan: true }, CONFIG, MONDAY),
+    null,
+  );
+  assert.equal(
+    evaluateWeekdayOffPlanCloseBlock(now, { outcome: "sl", offPlan: true }, CONFIG, MONDAY),
+    null,
+  );
+  assert.equal(evaluateWeekdayOffPlanCloseBlock(now, null, CONFIG, MONDAY), null);
+});
+
+test("правило #24: действует только в дни «одного результата»", () => {
+  const offPlan = { outcome: "other" as const, offPlan: true };
+  // Четверг и воскресенье — обычные дни: закрытие вне плана торговлю там не обрывает.
+  assert.equal(
+    evaluateWeekdayOffPlanCloseBlock(new Date("2026-12-10T09:00:00Z"), offPlan, CONFIG, "2026-12-10"),
+    null,
+  );
+  assert.equal(
+    evaluateWeekdayOffPlanCloseBlock(new Date("2026-12-13T09:00:00Z"), offPlan, CONFIG, "2026-12-13"),
+    null,
+  );
+  // Суббота живёт по правилу #17 (день закрывает только стоп) — тоже не наш случай.
+  assert.equal(
+    evaluateWeekdayOffPlanCloseBlock(new Date("2026-12-12T09:00:00Z"), offPlan, CONFIG, "2026-12-12"),
+    null,
+  );
+  // Вторник — день «одного результата», правило на него распространяется (сейчас он
+  // выходной, и до этой проверки дело не доходит, но правило останется верным, если
+  // выходной снимут).
+  assert.ok(
+    evaluateWeekdayOffPlanCloseBlock(new Date("2026-12-15T09:00:00Z"), offPlan, CONFIG, "2026-12-15"),
+  );
+  assert.equal(
+    evaluateWeekdayOffPlanCloseBlock(new Date(`${MONDAY}T09:00:00Z`), offPlan, CONFIG, "не дата"),
     null,
   );
 });

@@ -14,6 +14,7 @@ const MANAGED_TYPES: BlockType[] = [
   "daily_take_profits",
   "daily_mixed_outcomes",
   "first_strong_tp",
+  "weekday_off_plan_close",
   "first_stop_closes_day",
   "asset_sl_today",
 ];
