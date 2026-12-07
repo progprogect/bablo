@@ -33,6 +33,8 @@ export type BlockType =
   | "daily_mixed_outcomes"
   /** Первая сделка дня закрыта тейком ≥ 2R — день закрыт (правило #22). */
   | "first_strong_tp"
+  /** В день «одного результата» первая сделка закрыта не по плану — день закрыт (правило #24). */
+  | "weekday_off_plan_close"
   /** Первая сделка воскресенья закрыта стопом — день закрыт (правило #23). */
   | "first_stop_closes_day"
   /** Пять тейков подряд — день закрыт и следующий выходной (правило #20, risk/streakDaysOff.ts). */
@@ -258,6 +260,35 @@ const STRONG_TP_TOLERANCE = 0.2;
 /** Тейк считается «полным» (1:2+), если resultR почти достиг STRONG_TP_MIN_R. */
 export function isStrongTakeProfit(resultR: number): boolean {
   return resultR >= STRONG_TP_MIN_R - STRONG_TP_TOLERANCE;
+}
+
+/**
+ * Правило #24 (запрос пользователя от 07.12.2026): в дни «одного результата» (ПН и ВТ,
+ * правило #16) первая закрытая сделка закрывает день, даже если она закрыта НЕ ПО ПЛАНУ —
+ * вручную в приложении, кнопкой или на бирже, мимо своих SL/TP. «Как если бы эта сделка
+ * была закрыта по плану»: в такой день решает сам факт сделки, а не её исход.
+ *
+ * Тейк и стоп сюда не попадают — их закрывают дневные лимиты (`daily_take_profits` и
+ * `daily_stop_losses`), и дублировать блокировку незачем. Признак берётся по closeReason
+ * (см. `firstTradeOfDay` в risk/service.ts), а не по исходу: стоп, доехавший до
+ * безубытка, закрыт планом, хотя его исход и не «sl», — такой день правило не закрывает.
+ */
+export function evaluateWeekdayOffPlanCloseBlock(
+  now: Date,
+  /** Первая закрытая сделка текущего торгового дня; null — сделок сегодня ещё нет. */
+  firstTrade: { outcome: TradeOutcome; offPlan: boolean } | null,
+  config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+  /** Ключ текущего торгового дня — от него считается правило дня недели. */
+  dayKey: string,
+): Block | null {
+  if (weekdayLimitRule(dayKey)?.takeClosesDay !== true) return null;
+  if (firstTrade === null || !firstTrade.offPlan) return null;
+  if (firstTrade.outcome === "tp" || firstTrade.outcome === "sl") return null;
+  return {
+    type: "weekday_off_plan_close",
+    reason: "Сделка закрыта не по плану — на сегодня всё",
+    until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
+  };
 }
 
 /**

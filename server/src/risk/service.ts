@@ -31,6 +31,7 @@ import {
   evaluateDailyLimitBlocks,
   evaluateFirstTradeStrongTpBlock,
   evaluateFirstStopClosesDayBlock,
+  evaluateWeekdayOffPlanCloseBlock,
   isGlobalBlock,
   isStrongTakeProfit,
   MAX_RR_AFTER_STOP,
@@ -418,8 +419,14 @@ function resultRForDailyStats(
 }
 
 /**
- * Первая закрытая сделка торгового дня `dayKey` — вход правила #22 («тейк 2R первой
- * сделкой закрывает день»). null — сделок в этот день ещё нет.
+ * Первая закрытая сделка торгового дня `dayKey` — вход правил #22 («тейк 2R первой
+ * сделкой закрывает день»), #23 («стоп первой сделкой») и #24 («закрытие не по плану в
+ * ПН»). null — сделок в этот день ещё нет.
+ *
+ * `offPlan` — сделка закрыта мимо своих SL/TP (вручную в приложении, кнопкой или на
+ * бирже): то же «интуитивное вмешательство», что подкрашено розовым в истории. Признак
+ * берётся по closeReason, а НЕ по исходу: стоп, доехавший до безубытка, — плановое
+ * закрытие, хотя его исход и не «sl».
  */
 function firstTradeOfDay(
   trades: {
@@ -433,8 +440,10 @@ function firstTradeOfDay(
   }[],
   dayKey: string,
   settings: { resetHour: number; tzOffsetMinutes: number },
-): { outcome: TradeOutcome; resultR: number } | null {
-  let first: { closedAtMs: number; outcome: TradeOutcome; resultR: number } | null = null;
+): { outcome: TradeOutcome; resultR: number; offPlan: boolean } | null {
+  let first:
+    | { closedAtMs: number; outcome: TradeOutcome; resultR: number; offPlan: boolean }
+    | null = null;
   for (const trade of trades) {
     if (!trade.closedAt) continue;
     const closedAt = new Date(trade.closedAt);
@@ -442,10 +451,17 @@ function firstTradeOfDay(
     if (!Number.isFinite(closedAtMs)) continue;
     if (getTradingDayKey(closedAt, settings.resetHour, settings.tzOffsetMinutes) !== dayKey) continue;
     if (first === null || closedAtMs < first.closedAtMs) {
-      first = { closedAtMs, outcome: outcomeOfTrade(trade), resultR: Number(trade.resultR) || 0 };
+      first = {
+        closedAtMs,
+        outcome: outcomeOfTrade(trade),
+        resultR: Number(trade.resultR) || 0,
+        offPlan: trade.closeReason !== "tp" && trade.closeReason !== "sl",
+      };
     }
   }
-  return first ? { outcome: first.outcome, resultR: first.resultR } : null;
+  return first
+    ? { outcome: first.outcome, resultR: first.resultR, offPlan: first.offPlan }
+    : null;
 }
 
 /**
@@ -500,8 +516,8 @@ function buildManagedBlocks(input: {
   lastTradeOutcome: TradeOutcome | null;
   /** Вся история закрытых сделок по дням (toOutcomeDays) — вход правил #20 и #21. */
   historyDays: OutcomeDay[];
-  /** Первая закрытая сделка текущего дня — вход правила #22; null — сделок ещё нет. */
-  firstTradeToday: { outcome: TradeOutcome; resultR: number } | null;
+  /** Первая закрытая сделка текущего дня — вход правил #22, #23 и #24; null — сделок ещё нет. */
+  firstTradeToday: { outcome: TradeOutcome; resultR: number; offPlan: boolean } | null;
   slSymbols: string[];
   settings: RiskSettingsLike;
 }): Block[] {
@@ -538,6 +554,16 @@ function buildManagedBlocks(input: {
   );
   if (firstStrongTpBlock) {
     blocks.push(firstStrongTpBlock);
+  }
+  // Правило #24: в ПН и ВТ первая сделка закрыта не по плану — день всё равно закрыт.
+  const offPlanCloseBlock = evaluateWeekdayOffPlanCloseBlock(
+    input.now,
+    input.firstTradeToday,
+    input.settings,
+    dayKey,
+  );
+  if (offPlanCloseBlock) {
+    blocks.push(offPlanCloseBlock);
   }
   // Правило #23: первая сделка дня закрыта стопом — день закрыт (ПТ и ВС).
   const firstStopClosesDayBlock = evaluateFirstStopClosesDayBlock(

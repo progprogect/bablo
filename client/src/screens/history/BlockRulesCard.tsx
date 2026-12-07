@@ -91,6 +91,9 @@ const DAY_SCENARIOS: Scenario[] = [
 const WEEKDAY_SCENARIOS: Scenario[] = [
   { chips: [{ outcome: "tp", label: "Тейк" }], note: "стоп торговля", blocked: true },
   { chips: [{ outcome: "sl", label: "Стоп" }], note: "стоп торговля", blocked: true },
+  // Правило #24 (просьба пользователя от 07.12.2026): закрытие мимо своих SL/TP в такой
+  // день — тоже результат. Чип нейтральный: это не исход сделки, а способ её закрыть.
+  { chips: [{ outcome: "day", label: "Вне плана" }], note: "стоп торговля", blocked: true },
 ];
 
 /**
@@ -218,7 +221,8 @@ export function BlockRulesCard() {
       <div>
         <h2 className="text-sm font-medium text-ink">Когда блокируется торговля</h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Замок — сделку сегодня уже не открыть. Безубытки и ручные закрытия в счёт не идут.
+          Замок — сделку сегодня уже не открыть. Безубытки в счёт не идут, ручные
+          закрытия — только в понедельник.
         </p>
       </div>
 
@@ -247,6 +251,10 @@ export function BlockRulesCard() {
             <ScenarioRow key={index} scenario={scenario} />
           ))}
         </ul>
+        <p className="text-[11px] text-slate-400">
+          Вне плана — закрыла сама, кнопкой или на бирже, мимо тейка и стопа. В этот день
+          считается так же, как если бы сделка дошла до своего уровня.
+        </p>
       </div>
 
       <div className="flex flex-col gap-1">
