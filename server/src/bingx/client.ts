@@ -1,4 +1,15 @@
 import { createHmac } from "node:crypto";
+import { parseBingxJson } from "./json.js";
+
+/**
+ * HTTP-статус ответа приложению, когда отказала БИРЖА (424 Failed Dependency).
+ *
+ * Не 502: домен идёт через Cloudflare, а тот заменяет тело любого ответа 502/504 своей
+ * страницей ошибки — и текст причины от BingX до экрана не доходил, пользователь видел
+ * только «Запрос не выполнен (ошибка 502)». Так было и с отказом при открытии TIA
+ * 04.11.2026, и с кнопкой «поменять тейк» 09.12.2026. 4xx Cloudflare пропускает как есть.
+ */
+export const EXCHANGE_ERROR_STATUS = 424;
 
 const BASE_URL = "https://open-api.bingx.com";
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -52,7 +63,8 @@ async function readEnvelope<T>(response: Response, label: string): Promise<T> {
   const raw = await response.text();
   let json: BingXEnvelope<T>;
   try {
-    json = JSON.parse(raw) as BingXEnvelope<T>;
+    // Не JSON.parse: 19-значные id ордеров теряли младшие разряды (bingx/json.ts).
+    json = parseBingxJson<BingXEnvelope<T>>(raw);
   } catch {
     const snippet = raw.trim().slice(0, 200) || "пустой ответ";
     console.error(`[bingx] ${label} → HTTP ${response.status}, ответ не JSON: ${snippet}`);
@@ -400,6 +412,37 @@ export async function cancelOrder(
     symbol,
     orderId,
   });
+}
+
+/** Открытый ордер по символу — ровно то, что нужно для поиска «своего» ордера. */
+export type BingXOpenOrder = {
+  orderId: string | number;
+  symbol: string;
+  side: string;
+  type: string;
+  price?: string;
+  stopPrice?: string;
+  origQty?: string;
+  reduceOnly?: boolean;
+};
+
+/**
+ * Открытые ордера по символу. Нужны запасному пути отмены (trades/orders.ts →
+ * cancelOrderByStoredId): у сделок, сохранённых до 09.12.2026, id лежит округлённым, и
+ * биржа ордер по нему не находит — тогда свой ордер ищется здесь и отменяется по точному
+ * id из ответа.
+ */
+export async function getOpenOrders(
+  credentials: BingXCredentials,
+  symbol: string,
+): Promise<BingXOpenOrder[]> {
+  const data = await bingxRequest<{ orders?: BingXOpenOrder[] } | null>(
+    credentials,
+    "GET",
+    "/openApi/swap/v2/trade/openOrders",
+    { symbol },
+  );
+  return data?.orders ?? [];
 }
 
 // --- Позиции ---

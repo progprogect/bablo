@@ -1,3 +1,4 @@
+import { sameOrderId } from "../bingx/orderId.js";
 import {
   getOrderHistory,
   getOrderStatus,
@@ -97,7 +98,7 @@ export async function findFilledSlOrTpDebug(
   // ордер со статусом CANCELLED (он не пропадает из истории), это ожидаемо и не значит,
   // что SL/TP не сработал — реальное исполнение ищем ниже, по triggerOrderId.
   const findInHistory = (id: string | number | undefined) =>
-    id === undefined ? undefined : history.find((o) => String(o.orderId) === String(id));
+    id === undefined ? undefined : history.find((o) => sameOrderId(o.orderId, id));
 
   debug.slInHistory = findInHistory(orderIds.sl);
   debug.tpInHistory = findInHistory(orderIds.tp);
@@ -108,7 +109,7 @@ export async function findFilledSlOrTpDebug(
     id === undefined
       ? undefined
       : history.find(
-          (o) => o.status === "FILLED" && (String(o.triggerOrderId) === String(id) || String(o.orderId) === String(id)),
+          (o) => o.status === "FILLED" && (sameOrderId(o.triggerOrderId, id) || sameOrderId(o.orderId, id)),
         );
 
   const slFilled = findFilledFor(orderIds.sl);
@@ -174,7 +175,7 @@ export async function listExchangeClosingFills(
   // Правила #7/#8 гарантируют одну позицию за раз, поэтому все FILLED-ордера символа
   // после openedAt, кроме входа, — закрытия именно этой сделки.
   return history
-    .filter((o) => o.status === "FILLED" && String(o.orderId) !== String(marketId))
+    .filter((o) => o.status === "FILLED" && !sameOrderId(o.orderId, marketId))
     .map((o) => ({
       profit: Number(o.profit ?? 0) || 0,
       executedQty: Number(o.executedQty ?? 0) || 0,

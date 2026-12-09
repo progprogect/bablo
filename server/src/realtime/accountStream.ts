@@ -1,4 +1,5 @@
 import { deleteListenKey, extendListenKey, generateListenKey, type BingXCredentials } from "../bingx/client.js";
+import { parseBingxJson } from "../bingx/json.js";
 import { ManagedWsConnection } from "./wsClient.js";
 
 const ACCOUNT_WS_BASE = "wss://open-api-swap.bingx.com/swap-market";
@@ -68,7 +69,8 @@ async function resolveUrl(): Promise<string> {
 function handleMessage(text: string): void {
   let event: IncomingEvent;
   try {
-    event = JSON.parse(text) as IncomingEvent;
+    // Точный разбор: id ордера из стрима сравнивается с сохранёнными (bingx/json.ts).
+    event = parseBingxJson<IncomingEvent>(text);
   } catch {
     return;
   }

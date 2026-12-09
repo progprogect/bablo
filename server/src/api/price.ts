@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { BingXApiError, getContractLimits, getLatestPrice } from "../bingx/client.js";
+import { BingXApiError, EXCHANGE_ERROR_STATUS, getContractLimits, getLatestPrice } from "../bingx/client.js";
 import { requireAuth } from "./plugins/auth-guard.js";
 
 export async function registerPriceRoutes(app: FastifyInstance): Promise<void> {
@@ -20,7 +20,7 @@ export async function registerPriceRoutes(app: FastifyInstance): Promise<void> {
         };
       } catch (error) {
         const message = error instanceof BingXApiError ? error.message : "Не удалось получить цену";
-        reply.code(502).send({ error: message });
+        reply.code(EXCHANGE_ERROR_STATUS).send({ error: message });
       }
     },
   );

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { BingXApiError, getBalance } from "../bingx/client.js";
+import { BingXApiError, EXCHANGE_ERROR_STATUS, getBalance } from "../bingx/client.js";
 import {
   createAsset,
   deleteAsset,
@@ -118,7 +118,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         return { configured: true, balance, equity };
       } catch (error) {
         const message = error instanceof BingXApiError ? error.message : "Не удалось подключиться к BingX";
-        reply.code(502).send({ error: message });
+        reply.code(EXCHANGE_ERROR_STATUS).send({ error: message });
       }
     },
   );
@@ -161,7 +161,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     } catch (error) {
       const message =
         error instanceof BingXApiError ? error.message : "Не удалось получить баланс BingX";
-      reply.code(502).send({ error: message });
+      reply.code(EXCHANGE_ERROR_STATUS).send({ error: message });
     }
   });
 
@@ -536,7 +536,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
           : await runBingxImport(credentials, days);
       } catch (error) {
         if (error instanceof BingXApiError) {
-          reply.code(502).send({ error: error.message });
+          reply.code(EXCHANGE_ERROR_STATUS).send({ error: error.message });
           return;
         }
         throw error;

@@ -48,6 +48,7 @@ import {
 } from "./marketData.js";
 import { getCandleSync, getDrawings, listCandles, saveDrawings } from "./marketRepository.js";
 import { buildStructure } from "./structure.js";
+import { EXCHANGE_ERROR_STATUS } from "../bingx/client.js";
 
 const DEFAULT_LIMIT = 50;
 
@@ -472,7 +473,7 @@ export async function registerJournalRoutes(app: FastifyInstance): Promise<void>
         exhausted = result.exhausted;
       } catch (error) {
         request.log.warn({ error, tradeId }, "Журнал: догрузка истории не удалась");
-        reply.code(502).send({ error: "Биржа не ответила — попробуй ещё раз" });
+        reply.code(EXCHANGE_ERROR_STATUS).send({ error: "Биржа не ответила — попробуй ещё раз" });
         return;
       }
       const response = await buildChartResponse(tradeId, trade.symbol, config, trade);

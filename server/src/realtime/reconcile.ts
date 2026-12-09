@@ -1,7 +1,9 @@
-import { cancelOrder, getLatestPrice } from "../bingx/client.js";
+import { getLatestPrice } from "../bingx/client.js";
+import { sameOrderId } from "../bingx/orderId.js";
 import { getActiveTrade, updateTrade } from "../db/repositories/trades.js";
 import { getBingxCredentials } from "../db/repositories/settings.js";
 import { eventBus } from "../events/bus.js";
+import { cancelOrderByStoredId } from "../trades/orders.js";
 import { computeResult } from "../trades/result.js";
 import { finalizeTradeClose, moveStopLossAfterPartial } from "../trades/service.js";
 import type { OrderTradeUpdate } from "./accountStream.js";
@@ -21,9 +23,11 @@ export async function reconcileOrderUpdate(order: OrderTradeUpdate): Promise<voi
   if (!trade || trade.symbol !== order.s) return;
 
   const orderIds = (trade.bingxOrderIds as Record<string, string | number> | null) ?? {};
-  const isSl = orderIds.sl !== undefined && String(orderIds.sl) === String(order.i);
-  const isTp = orderIds.tp !== undefined && String(orderIds.tp) === String(order.i);
-  const isPartialTp = orderIds.partialTp !== undefined && String(orderIds.partialTp) === String(order.i);
+  // sameOrderId, а не String(a) === String(b): у сделок, сохранённых до 09.12.2026, id
+  // лежат округлёнными числами, а из стрима теперь приходят точные строки (bingx/orderId.ts).
+  const isSl = sameOrderId(orderIds.sl, order.i);
+  const isTp = sameOrderId(orderIds.tp, order.i);
+  const isPartialTp = sameOrderId(orderIds.partialTp, order.i);
   if (!isSl && !isTp && !isPartialTp) return;
 
   // Частичная фиксация закрывает только часть объёма — сделка остаётся активной,
@@ -60,7 +64,7 @@ export async function reconcileOrderUpdate(order: OrderTradeUpdate): Promise<voi
     // ордер частичной фиксации, если он ещё не сработал (например, цена ушла прямо к SL).
     for (const pendingId of [otherOrderId, orderIds.partialTp]) {
       if (pendingId === undefined) continue;
-      await cancelOrder(credentials, trade.symbol, pendingId).catch(() => {
+      await cancelOrderByStoredId(credentials, trade.symbol, pendingId).catch(() => {
         // ордер мог уже исполниться/отмениться сам — ожидаемо, не критично
       });
     }
@@ -132,7 +136,7 @@ export async function reconcilePositionFlat(symbol: string): Promise<void> {
     : [orderIds.sl, orderIds.tp, orderIds.partialTp];
   for (const pendingId of idsToCancel) {
     if (pendingId === undefined) continue;
-    await cancelOrder(credentials, trade.symbol, pendingId).catch(() => {
+    await cancelOrderByStoredId(credentials, trade.symbol, pendingId).catch(() => {
       // ордер мог уже исполниться/отмениться сам — ожидаемо, не критично
     });
   }
