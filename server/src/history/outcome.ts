@@ -63,14 +63,44 @@ export function isIntuitiveMarkApplied(trade: IntuitiveMarkInput): boolean {
 }
 
 /**
+ * Окно «почти 2R» (просьба пользователя от 09.12.2026): сделка, закрытая мимо своих SL/TP
+ * с результатом от 1.95R до 2R, сохраняется как тейк 2R — «чуть меньше ровно 2R» это та
+ * же цель, просто закрытая руками на тик раньше (пример: тейк 0.2461 переставлен на
+ * 0.246). Верхняя граница строгая: от 2R и выше ручное закрытие остаётся ручным — об
+ * этом просьбы не было.
+ */
+export const NEAR_TWO_R_MIN = 1.95;
+export const NEAR_TWO_R_TARGET = 2;
+
+/**
+ * Закрыта ли сделка вручную в окне «почти 2R». Правило срабатывает в момент закрытия по
+ * фактическому R и потому, в отличие от отметки «как закрылась бы», видно и риск-движку:
+ * это исход сделки, а не оценка задним числом.
+ */
+export function isNearTwoRManualClose(
+  trade: { closeReason?: string | null },
+  resultR: number | null,
+): boolean {
+  if (trade.closeReason === "tp" || trade.closeReason === "sl") return false;
+  if (resultR === null || !Number.isFinite(resultR)) return false;
+  return resultR >= NEAR_TWO_R_MIN && resultR < NEAR_TWO_R_TARGET;
+}
+
+/**
  * Интуитивная сделка БЕЗ отметки: закрыта мимо своих SL/TP, и чем бы она кончилась —
  * неизвестно. Такие сделки не участвуют в статистике часов (просьба пользователя от
  * 23.11.2026: «пока не проставлю статус — не считать»), иначе собственное вмешательство
  * портит винрейт часа, в котором сделка, может быть, дошла бы до тейка.
+ *
+ * Закрытие в окне «почти 2R» исход уже имеет (тейк, см. isNearTwoRManualClose) — оно
+ * отметки не ждёт и в статистику часов идёт сразу.
  */
-export function isUnmarkedIntuitive(trade: IntuitiveMarkInput): boolean {
+export function isUnmarkedIntuitive(
+  trade: IntuitiveMarkInput & { resultR?: number | null },
+): boolean {
   if (trade.closeReason === "tp" || trade.closeReason === "sl") return false;
   if (isManualOutcome(trade.statsOutcome)) return false;
+  if (isNearTwoRManualClose(trade, trade.resultR ?? null)) return false;
   return trade.intuitiveOutcome !== "tp" && trade.intuitiveOutcome !== "sl";
 }
 
@@ -118,7 +148,8 @@ export function isBreakevenClose(trade: TradeForOutcome, resultR: number): boole
  * - ручной оверрайд из админки (`statsOutcome`) — главнее всего;
  * - отметка «как закрылась бы» (`intuitiveOutcome`) — для закрытых мимо своих TP/SL:
  *   исход назначает пользователь, сильнее авто-правил ниже (включая БУ), см. поле выше;
- * - `tp` — закрытие по тейку ИЛИ по стопу, уведённому в прибыль (см. isProfitLockedStop);
+ * - `tp` — закрытие по тейку ИЛИ по стопу, уведённому в прибыль (см. isProfitLockedStop),
+ *   ИЛИ ручное закрытие в окне «почти 2R» (см. isNearTwoRManualClose);
  * - `be` — результат в пределах ±0.05R (стоп на входе / ручное закрытие в ноль);
  * - `sl` — реальный стоп: план защиты сработал в убыток;
  * - `other` — закрыто вручную или на бирже мимо приложения (`manual` / `external`),
@@ -129,6 +160,7 @@ export function resolveTradeOutcome(trade: TradeForOutcome, resultR: number): Tr
   if (isIntuitiveMarkApplied(trade)) {
     return trade.intuitiveOutcome as TradeOutcome;
   }
+  if (isNearTwoRManualClose(trade, resultR)) return "tp";
   if (isBreakevenClose(trade, resultR)) return "be";
   if (trade.closeReason === "tp") return "tp";
   if (trade.closeReason === "sl") return isProfitLockedStop(trade, resultR) ? "tp" : "sl";
@@ -187,6 +219,10 @@ export function resolveStatsResultR(
     if (isIntuitiveMarkApplied(trade)) {
       if (outcome === "tp") return 1;
       if (outcome === "sl") return -1;
+    }
+    // Окно «почти 2R»: сделка пишется ровно как 2R — «чтобы было написано 2R».
+    if (outcome === "tp" && isNearTwoRManualClose(trade, trade.resultR)) {
+      return NEAR_TWO_R_TARGET;
     }
     return factual;
   }

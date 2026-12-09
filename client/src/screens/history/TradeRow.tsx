@@ -109,7 +109,11 @@ export function TradeRow({
    */
   const isIntuitive = trade.closeReason !== "sl" && trade.closeReason !== "tp";
   const hasIntuitiveMark = trade.intuitiveOutcome === "tp" || trade.intuitiveOutcome === "sl";
-  const needsIntuitiveMark = isIntuitive && !hasIntuitiveMark;
+  // Исход может быть известен и без отметки: ручное закрытие в окне «почти 2R» сервер
+  // сам записывает тейком 2R (просьба пользователя от 09.12.2026), переразметка в админке
+  // — тоже ответ. Спрашивать «как закрылась бы» тогда незачем.
+  const outcomeKnown = outcome === "tp" || outcome === "sl";
+  const needsIntuitiveMark = isIntuitive && !hasIntuitiveMark && !outcomeKnown;
 
   async function saveIntuitiveOutcome(value: "tp" | "sl") {
     setIsSavingIntuitive(true);
