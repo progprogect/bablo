@@ -117,3 +117,13 @@ test("computeTradeInsights: отметка «как закрылась бы» д
   // в час не идёт вовсе (просьба пользователя от 23.11.2026) — поэтому total 2, а не 3.
   assert.deepEqual(computeTradeInsights(trades, TZ).hourlyOutcomes, [{ hour: 11, tpCount: 1, total: 2 }]);
 });
+
+test("computeTradeInsights: ручное закрытие в окне «почти 2R» — тейк часа без отметки", () => {
+  // Исход у такой сделки известен (тейк 2R), поэтому отметки она не ждёт и в
+  // статистику часов идёт сразу. 8:00 UTC = 11:00 МСК.
+  const trades = [
+    trade({ openedHourUtc: 8, closeReason: "external", resultR: 1.96 }),
+    trade({ openedHourUtc: 8, closeReason: "external", resultR: 1.5 }),
+  ];
+  assert.deepEqual(computeTradeInsights(trades, TZ).hourlyOutcomes, [{ hour: 11, tpCount: 1, total: 1 }]);
+});

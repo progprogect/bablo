@@ -178,3 +178,45 @@ test("R отметки: столбец R из админки главнее, р�
     2,
   );
 });
+
+// --- Окно «почти 2R» (просьба пользователя от 09.12.2026) ---
+
+test("почти 2R: ручное закрытие от 1.95R до 2R — тейк, и в статистике ровно 2R", () => {
+  const manual = { closeReason: "manual", entryPrice: 100, slPrice: 90, side: "long" };
+  assert.equal(resolveTradeOutcome(manual, 1.96), "tp");
+  assert.equal(resolveStatsResultR({ ...manual, resultR: 1.96 }, "tp"), 2);
+  // Граница снизу включительно, закрытие на бирже — то же самое.
+  const external = { ...manual, closeReason: "external" };
+  assert.equal(resolveTradeOutcome(external, 1.95), "tp");
+  assert.equal(resolveStatsResultR({ ...external, resultR: 1.95 }, "tp"), 2);
+});
+
+test("почти 2R: вне окна ручное закрытие остаётся ручным", () => {
+  const manual = { closeReason: "manual", entryPrice: 100, slPrice: 90, side: "long" };
+  // Ниже порога — как раньше (пример 09.12.2026: 1.89R по факту — не в окне).
+  assert.equal(resolveTradeOutcome(manual, 1.94), "other");
+  assert.equal(resolveTradeOutcome(manual, 1.89), "other");
+  // От 2R и выше — об этом просьбы не было, граница строгая.
+  assert.equal(resolveTradeOutcome(manual, 2), "other");
+  assert.equal(resolveTradeOutcome(manual, 2.4), "other");
+});
+
+test("почти 2R: явные решения главнее — отметка и переразметка в админке", () => {
+  const manual = { closeReason: "manual", entryPrice: 100, slPrice: 90, side: "long" };
+  assert.equal(resolveTradeOutcome({ ...manual, intuitiveOutcome: "sl" }, 1.97), "sl");
+  assert.equal(resolveTradeOutcome({ ...manual, statsOutcome: "be" }, 1.97), "be");
+  // Закрытие своим тейком не трогается: исход и так тейк, R — факт с округлением.
+  assert.equal(resolveTradeOutcome({ ...manual, closeReason: "tp" }, 1.97), "tp");
+});
+
+test("пометка сделки TIA от 09.12.2026: в истории тейк 2R, для риск-движка — без изменений", () => {
+  // Миграция 0028 ставит отметку «по тейку» и столбец R 1/2 (факт — 1.89R, ниже окна).
+  const trade = { closeReason: "external", entryPrice: 0.2427, slPrice: 0.241, side: "long" };
+  const marked = { ...trade, intuitiveOutcome: "tp", statsRrPreset: "1/2" };
+  // История и статистика: «По тейку, R/R 1/2».
+  assert.equal(resolveTradeOutcome(marked, 1.889), "tp");
+  assert.equal(resolveStatsResultR({ ...marked, resultR: 1.889 }, "tp"), 2);
+  // Риск-движок отметку не видит (risk/service.ts → outcomeOfTrade), а 1.89R вне окна
+  // «почти 2R» — день задним числом не переоценивается.
+  assert.equal(resolveTradeOutcome(trade, 1.889), "other");
+});

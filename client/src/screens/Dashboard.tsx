@@ -33,6 +33,14 @@ export function Dashboard() {
   const [treeOpen, setTreeOpen] = useState(false);
   const [justLeveledUp, setJustLeveledUp] = useState(false);
   const previousLevelRef = useRef<number | null>(null);
+  /**
+   * Номер последней загрузки дашборда. Ответ на устаревший запрос не применяется: иначе
+   * медленное чтение, начатое ДО изменения сделки, приходило позже и затирало свежие
+   * данные (баг 09.12.2026 — после открытия сделки снова появлялся шаг 2, хотя тейк уже
+   * стоял на бирже). Локальное обновление сделки тоже сдвигает номер: прочитанное до
+   * него знает о сделке меньше, чем ответ сервера на само изменение.
+   */
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     loadDashboard();
@@ -50,8 +58,10 @@ export function Dashboard() {
   }, []);
 
   function loadDashboard() {
+    const seq = ++loadSeqRef.current;
     getDashboard()
       .then((response) => {
+        if (seq !== loadSeqRef.current) return;
         setData(response);
         setSelectedSymbol((current) => current ?? response.assets[0]?.symbol ?? null);
 
@@ -62,10 +72,17 @@ export function Dashboard() {
         }
         previousLevelRef.current = response.risk.currentLevel;
       })
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Не удалось загрузить дашборд"));
+      .catch((err) => {
+        if (seq !== loadSeqRef.current) return;
+        setError(err instanceof ApiError ? err.message : "Не удалось загрузить дашборд");
+      });
   }
 
   function handleTradeUpdated(activeTrade: ActiveTradeView) {
+    // Загрузки, начатые до этого изменения, больше не применяются (см. loadSeqRef). Сервер
+    // после каждого изменения сделки шлёт сигнал обновления, и следующая загрузка уже
+    // прочитает новое состояние целиком.
+    loadSeqRef.current += 1;
     setData((current) => (current ? { ...current, activeTrade } : current));
   }
 

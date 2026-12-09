@@ -305,17 +305,23 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
       bingxOrderIds,
     });
     startTracking(trade);
-    eventBus.emitTyped("refresh", { reason: "trade.opened" });
 
     // Тейк ставится сразу, без шага 2 (просьбы пользователя от 08.12.2026): шорту 2R,
     // лонгу 1R. Best-effort: позиция и стоп уже стоят, и неудача с тейком не должна
     // выглядеть как неудача входа — вернём сделку без тейка и предупреждение, а клиент
     // покажет обычный шаг 2.
+    //
+    // Сигнал «сделка открыта» уходит ПОСЛЕ попытки тейка, а не до неё (баг 09.12.2026):
+    // приложение по сигналу перечитывает дашборд, и чтение, начатое раньше записи тейка,
+    // приходило позже ответа на открытие и затирало сделку версией без тейка — на экране
+    // появлялся шаг 2, хотя тейк уже стоял на бирже.
     const autoPreset = AUTO_TP_PRESET[input.side];
     try {
       const withTp = await setTakeProfit(trade.id, { rrPreset: autoPreset });
+      eventBus.emitTyped("refresh", { reason: "trade.opened" });
       return { trade: withTp.trade, slWarning, tpWarning: null };
     } catch (error) {
+      eventBus.emitTyped("refresh", { reason: "trade.opened" });
       logBingxFailure(`автоматический TP ${autoPreset} при открытии`, error);
       const label = input.side === "short" ? "Шорт" : "Лонг";
       const ratio = parseRRRatio(autoPreset);
@@ -358,7 +364,7 @@ export async function setTakeProfit(tradeId: number, input: SetTakeProfitInput):
   // клиент больше не предлагает докидывать частичную фиксацию позже отдельным действием
   // (см. docs/PROJECT.md), поэтому повторный вызов для уже настроенной сделки — явная ошибка.
   if (trade.tpPrice != null) {
-    throw new TradeError("TP уже выставлен для этой сделки");
+    throw new TradeError("Тейк для этой сделки уже стоит — обновите экран", 409);
   }
 
   const entryPrice = Number(trade.entryPrice);
@@ -522,6 +528,9 @@ export async function setTakeProfit(tradeId: number, input: SetTakeProfitInput):
     // Полный тейк 1/3 или 1/4 без частичной фиксации — включаем трейлинг-лестницу SL
     // (иначе вызов сам её выключит: пресет вне лестницы или появилась частичная).
     startTrailingSlWatch(updated);
+    // Тейк — изменение сделки, как и все остальные: без сигнала открытый экран мог
+    // остаться с прочитанной раньше версией без тейка (баг 09.12.2026).
+    eventBus.emitTyped("refresh", { reason: "trade.tpSet" });
     return { trade: updated, partialTpWarning };
   } catch {
     throw new TradeError(
