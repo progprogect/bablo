@@ -65,15 +65,13 @@ test("DEFAULT_RISK_LEVELS: везде +5R, кроме потолка (31.08.2026
   assert.equal(DEFAULT_RISK_LEVELS.at(-1)?.riskUsd, 1000);
 });
 
-test("DEFAULT_RISK_LEVELS: новые ступени добавлены, прежние сохранены", () => {
+test("DEFAULT_RISK_LEVELS: 09.12.2026 убраны 150/250/350/450, добавлены 820/870/920/970", () => {
   const ladder = DEFAULT_RISK_LEVELS.map((definition) => definition.riskUsd);
-  const added = [
-    120, 140, 160, 180, 220, 240, 260, 280, 320, 340, 360, 380,
-    420, 440, 460, 480, 520, 570, 620, 670, 720, 770, 850, 950,
-  ];
-  const before = [10, 50, 90, 100, 150, 250, 350, 450, 550, 650, 750, 800, 900, 1000];
-  assert.ok(added.every((riskUsd) => ladder.includes(riskUsd)));
-  assert.ok(before.every((riskUsd) => ladder.includes(riskUsd)));
+  assert.ok([150, 250, 350, 450].every((riskUsd) => !ladder.includes(riskUsd)));
+  assert.ok([820, 870, 920, 970].every((riskUsd) => ladder.includes(riskUsd)));
+  // Уровни до 140 USDT не сдвинулись: текущий уровень пользователя (9) остался тем же.
+  assert.deepEqual(ladder.slice(0, 12), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 140]);
+  assert.equal(DEFAULT_RISK_LEVELS.find((l) => l.level === 13)?.riskUsd, 160);
 });
 
 test("applyTradeResult: +5R поднимает уровень и выше 100 USDT", () => {
