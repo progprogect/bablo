@@ -1,5 +1,5 @@
 import {
-  cancelOrder,
+  EXCHANGE_ERROR_STATUS,
   ensureOneWayMode,
   getContractLimits,
   getLatestPrice,
@@ -25,7 +25,7 @@ import {
 import { eventBus } from "../events/bus.js";
 import { sendTradeClosedPush } from "../push/service.js";
 import { collectTradeMarketData } from "../journal/marketData.js";
-import { bingxMessage, logBingxFailure, replaceConditionalOrder } from "./orders.js";
+import { bingxMessage, cancelOrderByStoredId, logBingxFailure, replaceConditionalOrder } from "./orders.js";
 import { startTrailingSlWatch, stopTrailingSlWatch } from "./trailingSlWatcher.js";
 import {
   checkCanOpenTrade,
@@ -181,7 +181,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
     currentPrice = await getLatestPrice(asset.symbol);
   } catch (error) {
     logBingxFailure("цена перед входом", error);
-    throw new TradeError(bingxMessage(error, "Не удалось получить цену с BingX"), 502);
+    throw new TradeError(bingxMessage(error, "Не удалось получить цену с BingX"), EXCHANGE_ERROR_STATUS);
   }
 
   if (!isValidStopLoss(currentPrice, input.slPrice, input.side)) {
@@ -233,7 +233,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
     await setLeverage(credentials, asset.symbol, asset.leverage);
   } catch (error) {
     logBingxFailure("режим позиции, маржа и плечо", error);
-    throw new TradeError(bingxMessage(error, "Не удалось настроить параметры торговли на BingX"), 502);
+    throw new TradeError(bingxMessage(error, "Не удалось настроить параметры торговли на BingX"), EXCHANGE_ERROR_STATUS);
   }
 
   const entrySide: OrderSide = input.side === "long" ? "BUY" : "SELL";
@@ -250,7 +250,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
     marketOrderId = marketOrder.orderId;
   } catch (error) {
     logBingxFailure("рыночный вход в позицию", error);
-    throw new TradeError(bingxMessage(error, "Не удалось открыть позицию на BingX"), 502);
+    throw new TradeError(bingxMessage(error, "Не удалось открыть позицию на BingX"), EXCHANGE_ERROR_STATUS);
   }
 
   // ВАЖНО: позиция на бирже уже реальна с этого момента. Всё, что ниже, — это
@@ -474,7 +474,7 @@ export async function setTakeProfit(tradeId: number, input: SetTakeProfitInput):
     tpOrderId = tpOrder.orderId;
   } catch (error) {
     logBingxFailure("выставление TP", error);
-    throw new TradeError(bingxMessage(error, "Не удалось выставить TP на бирже"), 502);
+    throw new TradeError(bingxMessage(error, "Не удалось выставить TP на бирже"), EXCHANGE_ERROR_STATUS);
   }
 
   let partialTpOrderId: string | number | undefined;
@@ -1253,7 +1253,7 @@ export async function applyNightTakeProfitForActiveTrade(
   const nextOrderIds: Record<string, string | number> = { ...orderIds, tp: replaced.orderId };
   if (decision.cancelPartial && orderIds.partialTp !== undefined) {
     try {
-      await cancelOrder(credentials, trade.symbol, orderIds.partialTp);
+      await cancelOrderByStoredId(credentials, trade.symbol, orderIds.partialTp);
     } catch (error) {
       console.warn(
         "[trades] не удалось отменить partial перед ночным TP 1/1:",
@@ -1379,7 +1379,7 @@ export async function changeTakeProfitPreset(
         bingxOrderIds: { ...orderIds, tp: replaced.restoredOrderId },
       }).catch(() => {});
     }
-    throw new TradeError(replaced.message, 502);
+    throw new TradeError(replaced.message, EXCHANGE_ERROR_STATUS);
   }
 
   const updated = await updateTrade(trade.id, {
@@ -1458,7 +1458,7 @@ export async function closeTrade(tradeId: number): Promise<Trade> {
     }
   } catch (error) {
     logBingxFailure("закрытие позиции", error);
-    throw new TradeError(bingxMessage(error, "Не удалось закрыть позицию на BingX"), 502);
+    throw new TradeError(bingxMessage(error, "Не удалось закрыть позицию на BingX"), EXCHANGE_ERROR_STATUS);
   }
 
   // ВАЖНО: позиция уже закрыта на бирже с этого момента. Всё, что ниже, —
@@ -1468,7 +1468,7 @@ export async function closeTrade(tradeId: number): Promise<Trade> {
     const orderId = orderIdsForLookup[key];
     if (orderId === undefined) continue;
     try {
-      await cancelOrder(credentials, trade.symbol, orderId);
+      await cancelOrderByStoredId(credentials, trade.symbol, orderId);
     } catch {
       // ордер мог уже исполниться/отмениться сам — ожидаемо, не критично
     }

@@ -1,10 +1,13 @@
 import {
   BingXApiError,
   cancelOrder,
+  getOpenOrders,
   placeOrder,
   type BingXCredentials,
+  type BingXOpenOrder,
   type OrderSide,
 } from "../bingx/client.js";
+import { sameOrderId } from "../bingx/orderId.js";
 
 /**
  * Общая ордерная механика, вынесенная из trades/service.ts, чтобы модули, которые
@@ -46,6 +49,48 @@ export function logBingxFailure(step: string, error: unknown): void {
   console.error(`[trades] ${step} — отказ BingX: ${detail}`);
 }
 
+/**
+ * Свой ордер среди открытых для id, сохранённого округлённым (до 09.12.2026). Совпадение
+ * по sameOrderId, но с ДРУГОЙ строкой: точно тот же id уже не нашёлся на бирже, и
+ * повторять с ним отмену бессмысленно.
+ */
+export function findOpenOrderForStoredId(
+  open: BingXOpenOrder[],
+  storedId: string | number,
+): BingXOpenOrder | undefined {
+  return open.find(
+    (order) => sameOrderId(storedId, order.orderId) && String(order.orderId) !== String(storedId),
+  );
+}
+
+/**
+ * Отмена ордера по id, сохранённому в сделке, — с запасным путём для старых записей.
+ *
+ * До 09.12.2026 id ордеров разбирались обычным JSON.parse и сохранялись округлёнными
+ * (bingx/json.ts): биржа по такому id ордера не находит, и отмена молча не срабатывала —
+ * старый тейк оставался висеть, новый не вставал (кнопка «поменять тейк на 2R» отвечала
+ * 502). Если прямая отмена не прошла, ищем свой ордер среди открытых по тому же правилу
+ * сравнения (sameOrderId) и отменяем по его точному id.
+ */
+export async function cancelOrderByStoredId(
+  credentials: BingXCredentials,
+  symbol: string,
+  storedId: string | number,
+): Promise<void> {
+  try {
+    await cancelOrder(credentials, symbol, storedId);
+    return;
+  } catch (error) {
+    const open = await getOpenOrders(credentials, symbol).catch(() => [] as BingXOpenOrder[]);
+    const match = findOpenOrderForStoredId(open, storedId);
+    if (!match) throw error;
+    await cancelOrder(credentials, symbol, match.orderId);
+    console.warn(
+      `[trades] ордер ${String(storedId)} отменён по точному id ${String(match.orderId)} (запись до 09.12.2026)`,
+    );
+  }
+}
+
 export type ReplaceConditionalOrderResult =
   | { ok: true; orderId: string | number }
   | { ok: false; message: string; restoredOrderId: string | number | null };
@@ -76,7 +121,7 @@ export async function replaceConditionalOrder(
 ): Promise<ReplaceConditionalOrderResult> {
   if (input.oldOrderId !== undefined) {
     try {
-      await cancelOrder(credentials, input.symbol, input.oldOrderId);
+      await cancelOrderByStoredId(credentials, input.symbol, input.oldOrderId);
     } catch (error) {
       // Ордер мог уже исполниться/исчезнуть — пробуем выставить новый в любом случае.
       console.warn(

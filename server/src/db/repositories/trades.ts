@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { orderIdLookupKeys } from "../../bingx/orderId.js";
 import { getDb } from "../client.js";
 import { trades } from "../schema.js";
 import type { TradeSide } from "../../trades/math.js";
@@ -128,7 +129,9 @@ function collectOrderIds(value: unknown, into: Set<string>): void {
     return;
   }
   if (typeof value === "string" || typeof value === "number") {
-    into.add(String(value));
+    // И точная форма, и округлённая (bingx/orderId.ts): старые id лежат округлёнными, а
+    // импорт приносит точные — без второй формы повторный импорт задвоил бы историю.
+    for (const key of orderIdLookupKeys(value)) into.add(key);
   }
 }
 

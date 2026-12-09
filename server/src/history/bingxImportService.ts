@@ -12,6 +12,7 @@ import {
   type ImportHourStat,
   type ImportSkip,
 } from "./bingxImport.js";
+import { orderIdLookupKeys } from "../bingx/orderId.js";
 
 /**
  * I/O-обвязка восстановления истории с BingX: решение, что считать сделкой, — в
@@ -162,7 +163,11 @@ export async function previewBingxImport(
     const built = buildTradesFromOrders(orders);
     skipped.push(...built.skipped);
     for (const trade of built.trades) {
-      const duplicate = trade.orderIds.entry.some((id) => known.has(id));
+      // По всем ключам id: точный id из ответа находит и свою старую, округлённую запись
+      // в базе (bingx/orderId.ts).
+      const duplicate = trade.orderIds.entry.some((id) =>
+        orderIdLookupKeys(id).some((key) => known.has(key)),
+      );
       trades.push(toView(trade, duplicate));
     }
   }
