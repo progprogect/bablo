@@ -1,5 +1,5 @@
 import type { TradeOutcome } from "../history/outcome.js";
-import { getNextResetAt } from "./tradingDay.js";
+import { getLocalHour, getNextResetAt } from "./tradingDay.js";
 
 export type BlockType =
   | "cooldown"
@@ -22,6 +22,13 @@ export type BlockType =
    * дневных локов его не стирала.
    */
   | "voluntary_pause"
+  /**
+   * «Валерьянка» и «Гулять» (правило #25, 10.12.2026) — круглые кнопки на главном экране:
+   * пользователь сам закрывает себе торговлю на день (Валерьянка с 17:00 — и на завтра).
+   * Как и пауза #13, хранятся в risk_locks и НЕ входят в MANAGED_TYPES.
+   */
+  | "valerian"
+  | "walk"
   | "daily_loss"
   | "daily_stop_losses"
   /**
@@ -499,6 +506,52 @@ export function buildVoluntaryPauseBlock(now: Date): Block {
     reason: `Бережём депозит — пауза ${hours} часа`,
     until: new Date(now.getTime() + VOLUNTARY_PAUSE_MINUTES * 60_000),
   };
+}
+
+/**
+ * Правило #25 (просьба пользователя от 10.12.2026): круглые кнопки на главном экране,
+ * которыми пользователь сам закрывает себе торговлю.
+ *
+ * - «Гулять» — весь текущий торговый день: до ближайшего сброса (07:00).
+ * - «Валерьянка» — до 17:00 тоже только текущий день (окно 13:00–17:00 пользователь
+ *   отнесла к «только сегодня»); с 17:00 и до конца торгового дня — сегодня и весь
+ *   завтрашний день, до сброса через сутки. Ночь до 07:00 — тот же торговый день, что и
+ *   вечер, поэтому нажатие в 02:00 тоже закрывает и завтрашний день.
+ *
+ * Одно нажатие, без подтверждения (выбор пользователя), снять до срока нельзя — как и
+ * паузу #13: решение «на сегодня хватит» не должно пересматриваться в моменте.
+ */
+export type SelfDayOffKind = "valerian" | "walk";
+
+/** С этого часа (таймзона риск-плана) «Валерьянка» закрывает ещё и завтрашний день. */
+export const VALERIAN_TWO_DAYS_FROM_HOUR = 17;
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Наступил ли вечер торгового дня: от VALERIAN_TWO_DAYS_FROM_HOUR и до сброса. */
+function isTradingDayEvening(now: Date, resetHour: number, tzOffsetMinutes: number): boolean {
+  const hoursSinceReset = (getLocalHour(now, tzOffsetMinutes) - resetHour + 24) % 24;
+  const eveningFrom = (VALERIAN_TWO_DAYS_FROM_HOUR - resetHour + 24) % 24;
+  return hoursSinceReset >= eveningFrom;
+}
+
+export function buildSelfDayOffBlock(
+  kind: SelfDayOffKind,
+  now: Date,
+  config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+): Block {
+  const endOfToday = getNextResetAt(now, config.resetHour, config.tzOffsetMinutes);
+  if (kind === "walk") {
+    return { type: "walk", reason: "Гуляем — на сегодня торговля закрыта", until: endOfToday };
+  }
+  if (isTradingDayEvening(now, config.resetHour, config.tzOffsetMinutes)) {
+    return {
+      type: "valerian",
+      reason: "Валерьянка — торговля закрыта на сегодня и завтра",
+      until: new Date(endOfToday.getTime() + DAY_MS),
+    };
+  }
+  return { type: "valerian", reason: "Валерьянка — на сегодня торговля закрыта", until: endOfToday };
 }
 
 /**

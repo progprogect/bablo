@@ -11,6 +11,7 @@ import { DayNotices } from "./dashboard/DayNotices";
 import { AssetSlBlockedPanel } from "./dashboard/AssetSlBlockedPanel";
 import { LevelIndicator } from "./dashboard/LevelIndicator";
 import { ProtectDepositButton } from "./dashboard/ProtectDepositButton";
+import { SelfDayOffButtons } from "./dashboard/SelfDayOffButtons";
 import { WithdrawalRequiredPanel } from "./dashboard/WithdrawalRequiredPanel";
 import { RiskTreeSheet } from "./dashboard/RiskTreeSheet";
 
@@ -125,6 +126,10 @@ export function Dashboard() {
 
       {/* Условия сегодняшнего дня — над всем, что касается входа: их читают до решения. */}
       <DayNotices notices={data.notices ?? []} />
+
+      {/* «Валерьянка» и «Гулять» (правило #25): сама закрыть себе день — до всего, что
+          касается входа, чтобы решение «на сегодня хватит» было под рукой первым. */}
+      <SelfDayOffButtons onLocked={loadDashboard} />
 
       {treeOpen && (
         <RiskTreeSheet

@@ -128,6 +128,19 @@ export const pauseTradingRequest = () =>
     body: JSON.stringify({}),
   });
 
+/** Кнопки главного экрана «Валерьянка» и «Гулять» (docs/RISK_ENGINE.md, правило #25). */
+export type SelfDayOffKind = "valerian" | "walk";
+
+/**
+ * Закрыть себе торговлю: «Гулять» — на весь текущий торговый день, «Валерьянка» — так же,
+ * а с 17:00 ещё и на весь завтрашний. Срок считает сервер; снять до срока нельзя.
+ */
+export const selfDayOffRequest = (kind: SelfDayOffKind) =>
+  request<{ type: string; reason: string; until: string }>("/pause/day", {
+    method: "POST",
+    body: JSON.stringify({ kind }),
+  });
+
 // --- Выводы прибыли по уровням (docs/RISK_ENGINE.md, правило #12) ---
 
 export const getWithdrawals = () => request<WithdrawalsState>("/withdrawals");
