@@ -111,6 +111,9 @@ export function Dashboard() {
   const selectedAssetSlLock = selectedSymbol
     ? assetSlLocks.find((lock) => lock.symbol === selectedSymbol)
     : undefined;
+  // Зона входа: ни открытой сделки, ни чужих позиций, ни долга по выводу прибыли. В ней
+  // показывается либо плашка блокировки, либо (стоп по активу +) выбор актива и форма.
+  const showEntryArea = !data.activeTrade && !hasExternalPositions && pendingWithdrawals.length === 0;
 
   return (
     <section className="flex flex-1 flex-col gap-6 pt-10">
@@ -126,10 +129,6 @@ export function Dashboard() {
 
       {/* Условия сегодняшнего дня — над всем, что касается входа: их читают до решения. */}
       <DayNotices notices={data.notices ?? []} />
-
-      {/* «Валерьянка» и «Гулять» (правило #25): сама закрыть себе день — до всего, что
-          касается входа, чтобы решение «на сегодня хватит» было под рукой первым. */}
-      <SelfDayOffButtons onLocked={loadDashboard} />
 
       {treeOpen && (
         <RiskTreeSheet
@@ -159,54 +158,60 @@ export function Dashboard() {
         <WithdrawalRequiredPanel pending={pendingWithdrawals} onResolved={loadDashboard} />
       )}
 
-      {!data.activeTrade &&
-        !hasExternalPositions &&
-        pendingWithdrawals.length === 0 &&
-        (isBlocked ? (
-          <BlockedPanel locks={data.risk.activeLocks} onExpired={loadDashboard} />
-        ) : (
-          <>
-            {assetSlLocks.length > 0 && (
-              <AssetSlBlockedPanel locks={assetSlLocks} onExpired={loadDashboard} />
-            )}
-            <AssetTabs assets={data.assets} selected={selectedSymbol} onSelect={setSelectedSymbol} />
-            {selectedSymbol && (
-              <TradeForm
-                symbol={selectedSymbol}
-                leverage={data.assets.find((a) => a.symbol === selectedSymbol)?.leverage ?? 1}
-                // Минимум расстояния до стопа у каждого актива свой — в снапшоте риска
-                // он пуст, подставляем из выбранного актива (правка 14.11.2026).
-                levelRiskUsd={data.risk.levelRiskUsd}
-                currentLevel={data.risk.currentLevel}
-                livePrice={livePrices[selectedSymbol]}
-                stopDistance={
-                  data.risk.stopDistance
-                    ? {
-                        ...data.risk.stopDistance,
-                        minPct:
-                          data.assets.find((a) => a.symbol === selectedSymbol)?.minStopPct ?? null,
-                      }
-                    : null
-                }
-                blockedReason={selectedAssetSlLock?.reason ?? null}
-                onOpened={(result) => {
-                  // Шорт открывается сразу с тейком 2R (08.12.2026): если он не встал,
-                  // предупреждение важнее — карточка покажет шаг 2, и надо понимать, почему.
-                  setNotice(result.tpWarning ?? result.slWarning);
-                  handleTradeUpdated({
-                    ...result.trade,
-                    liquidationPrice: null,
-                    unrealizedProfit: null,
-                    positionFlat: false,
-                  });
-                }}
-              />
-            )}
-            {/* Под формой открытия — добровольная пауза (docs/RISK_ENGINE.md, правило #13):
-                выход для сомнения ровно там, где оно возникает. */}
-            {selectedSymbol && <ProtectDepositButton onPaused={loadDashboard} />}
-          </>
-        ))}
+      {showEntryArea && isBlocked && (
+        <BlockedPanel locks={data.risk.activeLocks} onExpired={loadDashboard} />
+      )}
+
+      {showEntryArea && !isBlocked && assetSlLocks.length > 0 && (
+        <AssetSlBlockedPanel locks={assetSlLocks} onExpired={loadDashboard} />
+      )}
+
+      {/* «Валерьянка» и «Гулять» (правило #25) — ВСЕГДА ниже всех карточек про блокировки
+          (просьба пользователя от 10.12.2026): условий дня, плашки блокировки, вывода
+          прибыли, стопа по активу, — и над выбором актива и формой. Нажатая кнопка
+          ставит блокировку, и её плашка встаёт сверху, над кнопками. */}
+      <SelfDayOffButtons onLocked={loadDashboard} />
+
+      {showEntryArea && !isBlocked && (
+        <>
+          <AssetTabs assets={data.assets} selected={selectedSymbol} onSelect={setSelectedSymbol} />
+          {selectedSymbol && (
+            <TradeForm
+              symbol={selectedSymbol}
+              leverage={data.assets.find((a) => a.symbol === selectedSymbol)?.leverage ?? 1}
+              // Минимум расстояния до стопа у каждого актива свой — в снапшоте риска
+              // он пуст, подставляем из выбранного актива (правка 14.11.2026).
+              levelRiskUsd={data.risk.levelRiskUsd}
+              currentLevel={data.risk.currentLevel}
+              livePrice={livePrices[selectedSymbol]}
+              stopDistance={
+                data.risk.stopDistance
+                  ? {
+                      ...data.risk.stopDistance,
+                      minPct:
+                        data.assets.find((a) => a.symbol === selectedSymbol)?.minStopPct ?? null,
+                    }
+                  : null
+              }
+              blockedReason={selectedAssetSlLock?.reason ?? null}
+              onOpened={(result) => {
+                // Шорт открывается сразу с тейком 2R (08.12.2026): если он не встал,
+                // предупреждение важнее — карточка покажет шаг 2, и надо понимать, почему.
+                setNotice(result.tpWarning ?? result.slWarning);
+                handleTradeUpdated({
+                  ...result.trade,
+                  liquidationPrice: null,
+                  unrealizedProfit: null,
+                  positionFlat: false,
+                });
+              }}
+            />
+          )}
+          {/* Под формой открытия — добровольная пауза (docs/RISK_ENGINE.md, правило #13):
+              выход для сомнения ровно там, где оно возникает. */}
+          {selectedSymbol && <ProtectDepositButton onPaused={loadDashboard} />}
+        </>
+      )}
     </section>
   );
 }
