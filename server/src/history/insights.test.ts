@@ -127,3 +127,15 @@ test("computeTradeInsights: ручное закрытие в окне «почт
   ];
   assert.deepEqual(computeTradeInsights(trades, TZ).hourlyOutcomes, [{ hour: 11, tpCount: 1, total: 1 }]);
 });
+
+test("computeTradeInsights: сделка «не учитывается» в часы не идёт", () => {
+  // trades.stats_excluded (просьба пользователя от 10.12.2026): ночной тейк в 03:xx МСК
+  // (00 UTC) из винрейта часа убран, соседняя сделка того же часа осталась.
+  const trades = [
+    { ...trade({ openedHourUtc: 0, closeReason: "tp", resultR: 1 }), statsExcluded: true },
+    trade({ openedHourUtc: 0, closeReason: "sl", resultR: -1 }),
+  ];
+  assert.deepEqual(computeTradeInsights(trades, TZ).hourlyOutcomes, [
+    { hour: 3, tpCount: 0, total: 1 },
+  ]);
+});

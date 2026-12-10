@@ -251,6 +251,8 @@ trades          — вся сделка: symbol, side, qty, leverage, entry_pric
                   tp_price_initial (цена тейка при входе; пишется один раз — карточка
                   показывает R/R по плану, даже если ночное правило подвинуло tp),
                   stats_outcome (ручной исход для статистики: tp/sl/be, null — авто),
+                  stats_excluded (bool: сделка не учитывается в статистике — R, винрейт,
+                  сетка, календарь, часы, журнал; деньги и риск-движок её видят),
                   trail_sl_applied_r (прогресс трейлинг-лестницы SL для тейков 1/2, 1/3, 1/4),
                   risk_usd, opened_at, closed_at, close_reason, close_price,
                   result_r, result_pct, mfe_price, be_crossed (bool),

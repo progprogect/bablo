@@ -113,6 +113,14 @@ export const trades = pgTable("trades", {
    * слой поверх факта, поэтому пересчёт результата и сверки продолжают видеть правду.
    */
   statsOutcome: text("stats_outcome"),
+  /**
+   * Сделка не учитывается в статистике (просьба пользователя от 10.12.2026, миграция
+   * 0030_stats_excluded.sql): R, винрейт, сетка R/R, календарь, часы открытия и журнал её
+   * пропускают, а карточка в Истории вместо «R/R · исход» пишет «не учитывается». Деньги
+   * (USDT, депозит, % месяца) и риск-движок — прогресс уровня, правила дня, серии — видят
+   * её как обычно: это реальная сделка на счёте, исключена только из статистики.
+   */
+  statsExcluded: boolean("stats_excluded").notNull().default(false),
   openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp("closed_at", { withTimezone: true }),
   closeReason: text("close_reason"), // 'sl' | 'tp' | 'manual' | 'external' (закрыта на бирже, обнаружено постфактум)

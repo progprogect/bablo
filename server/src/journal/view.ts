@@ -59,7 +59,8 @@ export function toTradeCard(trade: Trade, categoryId: number | null): JournalTra
     },
     resultR ?? 0,
   );
-  const statsResultR = resolveStatsResultR(
+  // Исключённая из статистики сделка (trades.stats_excluded) без R и в журнале.
+  const statsResultR = trade.statsExcluded ? null : resolveStatsResultR(
     {
       statsRrPreset: trade.statsRrPreset,
       resultR,

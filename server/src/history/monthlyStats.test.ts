@@ -961,3 +961,47 @@ test("computeMonthlyStats: пополнение и вывод в одном ме
   assert.equal(september.depositsUsd, 50);
   assert.equal(september.resultPct, 15);
 });
+
+test("computeMonthlyStats: сделка «не учитывается» — вне R и счётчиков, но в деньгах месяца", () => {
+  // Просьба пользователя от 10.12.2026 (trades.stats_excluded): сделку убирают только из
+  // статистики. Депозит на начало месяца откручивается от снимка через ВСЕ реальные
+  // сделки, поэтому от флага он меняться не должен.
+  const counted = trade({
+    openedAt: "2026-12-05T09:00:00Z",
+    closedAt: "2026-12-05T11:00:00Z",
+    resultR: 2,
+    closeReason: "tp",
+    rrPreset: "1/2",
+  });
+  const night = trade({
+    openedAt: "2026-12-10T00:28:00Z",
+    closedAt: "2026-12-10T02:04:00Z",
+    resultR: 1,
+    closeReason: "tp",
+    rrPreset: "1/2",
+  });
+  const anchor = { date: "2026-12-20", equity: 1000 };
+  const today = new Date("2026-12-20T12:00:00Z");
+
+  const [withNight] = computeMonthlyStats([counted, night], TZ, anchor, [], today, [anchor]);
+  const [excluded] = computeMonthlyStats(
+    [counted, { ...night, statsExcluded: true }],
+    TZ,
+    anchor,
+    [],
+    today,
+    [anchor],
+  );
+
+  assert.equal(withNight!.totalTrades, 2);
+  assert.equal(withNight!.sumR, 3);
+  assert.equal(excluded!.totalTrades, 1);
+  assert.equal(excluded!.tpCount, 1);
+  assert.equal(excluded!.sumR, 2);
+  assert.equal(excluded!.winRate, 1);
+  assert.equal(excluded!.tradingDays, 1);
+  assert.equal(excluded!.byRRPreset.find((item) => item.preset === "1/1")?.count, 0);
+  // Деньги те же: депозит на начало месяца и % месяца от флага не зависят.
+  assert.equal(excluded!.startEquity, withNight!.startEquity);
+  assert.equal(excluded!.resultPct, withNight!.resultPct);
+});

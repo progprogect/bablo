@@ -211,6 +211,13 @@
       "when": 1796830000000,
       "tag": "0029_risk_ladder_trim",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0030_stats_excluded",
+      "breakpoints": true
     }
   ]
 }
