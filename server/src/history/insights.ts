@@ -14,6 +14,8 @@ export type InsightTradeInput = {
   statsOutcome?: string | null;
   /** Отметка «как закрылась бы» у интуитивных сделок — учитывается как исход (history/outcome.ts). */
   intuitiveOutcome?: string | null;
+  /** Сделка не учитывается в статистике (trades.stats_excluded) — в часы не идёт. */
+  statsExcluded?: boolean;
 };
 
 /**
@@ -55,6 +57,7 @@ function bucketByOpenHour(trades: InsightTradeInput[], tzOffsetMinutes: number):
     // винрейт часа она не идёт вовсе (просьба пользователя от 23.11.2026). Как только
     // отметка проставлена, сделка считается обычным тейком или стопом этого часа.
     if (isUnmarkedIntuitive(trade)) continue;
+    if (trade.statsExcluded) continue;
     const hour = getLocalHour(trade.openedAt, tzOffsetMinutes);
     const bucket = buckets[hour]!;
     bucket.total += 1;
@@ -89,6 +92,7 @@ export type ClosedTradeRowForInsights = {
   side: string;
   statsOutcome: string | null;
   intuitiveOutcome: string | null;
+  statsExcluded?: boolean;
 };
 
 /** Приведение строки БД ко входу инсайтов — один разбор numeric, одна трактовка. */
@@ -102,6 +106,7 @@ export function toInsightInput(row: ClosedTradeRowForInsights): InsightTradeInpu
     side: row.side,
     statsOutcome: row.statsOutcome,
     intuitiveOutcome: row.intuitiveOutcome,
+    statsExcluded: row.statsExcluded === true,
   };
 }
 

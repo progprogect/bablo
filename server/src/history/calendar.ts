@@ -33,6 +33,12 @@ export type CalendarTradeInput = {
   statsOutcome?: string | null;
   /** Отметка «как закрылась бы» у интуитивных сделок. */
   intuitiveOutcome?: string | null;
+  /**
+   * Сделка не учитывается в статистике (trades.stats_excluded): в сумму R и число сделок
+   * дня не идёт. В сериях #20/#21 остаётся — правила её видят, и выходные в календаре
+   * должны совпадать с теми, что назначил риск-движок.
+   */
+  statsExcluded?: boolean;
 };
 
 export type CalendarDay = {
@@ -44,7 +50,7 @@ export type CalendarDay = {
   weekday: number;
   /** Сумма статистического R за день; null — закрытых сделок не было. */
   r: number | null;
-  /** Сколько сделок закрыто в этот торговый день. */
+  /** Сколько сделок закрыто в этот торговый день (без исключённых из статистики). */
   trades: number;
   /** Торговли не было по плану: постоянный выходной или выходной за серию. */
   dayOff: boolean;
@@ -63,6 +69,7 @@ export type ClosedTradeRowForCalendar = {
   statsRrPreset: string | null;
   statsOutcome: string | null;
   intuitiveOutcome: string | null;
+  statsExcluded?: boolean;
 };
 
 /** Приведение строки БД ко входу календаря — один разбор numeric, одна трактовка. */
@@ -77,6 +84,7 @@ export function toCalendarTradeInput(row: ClosedTradeRowForCalendar): CalendarTr
     statsRrPreset: row.statsRrPreset,
     statsOutcome: row.statsOutcome,
     intuitiveOutcome: row.intuitiveOutcome,
+    statsExcluded: row.statsExcluded === true,
   };
 }
 
@@ -116,9 +124,11 @@ function aggregateByTradingDay(
     const dayKey = getTradingDayKey(closedAt, settings.resetHour, settings.tzOffsetMinutes);
     const bucket = byDay.get(dayKey) ?? { sumR: 0, trades: 0, outcomes: [] };
 
-    const statsOutcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
-    bucket.sumR += resolveStatsResultR(trade, statsOutcome) ?? 0;
-    bucket.trades += 1;
+    if (!trade.statsExcluded) {
+      const statsOutcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
+      bucket.sumR += resolveStatsResultR(trade, statsOutcome) ?? 0;
+      bucket.trades += 1;
+    }
     bucket.outcomes.push({
       closedAtMs,
       outcome: resolveTradeOutcome({ ...trade, intuitiveOutcome: null }, trade.resultR ?? 0),
@@ -183,7 +193,8 @@ export function buildTradingCalendar(input: {
       weekday: weekdayOfDayKey(dayKey) ?? 0,
       // Округление шагом 0.5 — то же, что у карточек сделок: сумма дня в календаре
       // складывается из тех же чисел, что подписаны в истории.
-      r: bucket ? roundStatsR(bucket.sumR) : null,
+      // День, где все сделки исключены из статистики, — без суммы, как день без сделок.
+      r: bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null,
       trades: bucket?.trades ?? 0,
       dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs),
       future: dayKey > input.todayKey,

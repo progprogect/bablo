@@ -90,12 +90,19 @@ export function TradeRow({
   const displayName = trade.symbol.replace(/-USDT$/, "");
   const pnlUsd = realizedPnlUsd(trade);
   const exchangePnl = exchangePnlUsd(trade);
-  const ratio = factualRatio(trade);
+  // Сделка не учитывается в статистике: «R/R · исход» в карточке нет — вместо них одна
+  // пометка. Сумма в USDT остаётся: это реальные деньги на счёте.
+  const statsExcluded = trade.statsExcluded === true;
+  const ratio = statsExcluded ? null : factualRatio(trade);
   const isProfit = pnlUsd !== null && pnlUsd > 0;
   const isLoss = pnlUsd !== null && pnlUsd < 0;
   // Старые ответы API без outcome — откат на closeReason, чтобы подпись не пропала.
   const outcome = trade.outcome ?? trade.closeReason ?? undefined;
-  const closeReasonLabel = outcome ? OUTCOME_LABELS[outcome] : undefined;
+  const closeReasonLabel = statsExcluded
+    ? "не учитывается"
+    : outcome
+      ? OUTCOME_LABELS[outcome]
+      : undefined;
 
   /**
    * «Интуитивное вмешательство» — сделка закрыта мимо своих SL/TP (вручную на бирже или
@@ -113,7 +120,7 @@ export function TradeRow({
   // сам записывает тейком 2R (просьба пользователя от 09.12.2026), переразметка в админке
   // — тоже ответ. Спрашивать «как закрылась бы» тогда незачем.
   const outcomeKnown = outcome === "tp" || outcome === "sl";
-  const needsIntuitiveMark = isIntuitive && !hasIntuitiveMark && !outcomeKnown;
+  const needsIntuitiveMark = isIntuitive && !hasIntuitiveMark && !outcomeKnown && !statsExcluded;
 
   async function saveIntuitiveOutcome(value: "tp" | "sl") {
     setIsSavingIntuitive(true);

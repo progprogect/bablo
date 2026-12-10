@@ -58,7 +58,9 @@ function withOutcome(trade: Trade): Trade & { outcome: TradeOutcome; statsResult
   return {
     ...trade,
     outcome,
-    statsResultR: resolveStatsResultR(
+    // Сделка не учитывается в статистике (trades.stats_excluded): R для неё нет нигде —
+    // ни в карточке, ни в сводке «+R / −R» часа.
+    statsResultR: trade.statsExcluded ? null : resolveStatsResultR(
       {
         statsRrPreset: trade.statsRrPreset,
         resultR,
@@ -176,6 +178,9 @@ async function listClosedTradesPage(
   const { tzOffsetMinutes } = await getRiskSettings();
   const matching = (await listAllClosedTrades())
     .filter((trade) => hour === null || getLocalHour(trade.openedAt, tzOffsetMinutes) === hour)
+    // В гистограмме часов исключённой из статистики сделки нет — нет её и в списке часа,
+    // иначе подсказка «3/5» разошлась бы со списком.
+    .filter((trade) => hour === null || !trade.statsExcluded)
     // «Интуитивное вмешательство» — сделка закрыта мимо своих SL/TP (вручную на бирже или
     // кнопкой), ещё до того как дошла до них: closeReason manual/external, не sl/tp.
     .filter((trade) => !intuitive || isIntuitiveTrade(trade))

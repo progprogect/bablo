@@ -54,6 +54,11 @@ export type MonthlyStatTradeInput = {
    * "none" — не учитывать; иначе пресет RR_PRESETS.
    */
   statsRrPreset?: string | null;
+  /**
+   * Сделка не учитывается в статистике (trades.stats_excluded): в R-метрики, счётчики,
+   * винрейт, сетку и торговые дни месяца не идёт. В открутке депозита (деньги) — идёт.
+   */
+  statsExcluded?: boolean;
 };
 
 /**
@@ -78,6 +83,7 @@ export function toMonthlyStatInput(row: {
   statsRrPreset: string | null;
   statsOutcome: string | null;
   intuitiveOutcome: string | null;
+  statsExcluded?: boolean;
 }): MonthlyStatTradeInput {
   return {
     openedAt: row.openedAt,
@@ -96,6 +102,7 @@ export function toMonthlyStatInput(row: {
     statsRrPreset: row.statsRrPreset,
     statsOutcome: row.statsOutcome,
     intuitiveOutcome: row.intuitiveOutcome,
+    statsExcluded: row.statsExcluded === true,
   };
 }
 
@@ -466,6 +473,9 @@ export function computeMonthlyStats(
 
   for (const trade of trades) {
     if (trade.resultR === null || !trade.closedAt) continue;
+    // Исключённая сделка не попадает в корзину месяца, но остаётся в `trades`: от него
+    // ниже откручивается депозит, а там нужны все реальные деньги.
+    if (trade.statsExcluded) continue;
     const closedKey = getLocalDateKey(trade.closedAt, tzOffsetMinutes);
     const { year, month } = parseDateKey(closedKey);
     const key = monthKey(year, month);

@@ -56,6 +56,11 @@ export type Trade = {
    * "tp" | "sl" | "be" — считать тейком / стопом / безубытком везде.
    */
   statsOutcome?: string | null;
+  /**
+   * Сделка не учитывается в статистике (просьба пользователя от 10.12.2026): R, винрейт,
+   * сетка, календарь и часы её пропускают. Деньги и риск-план — нет.
+   */
+  statsExcluded?: boolean;
   openedAt: string;
   closedAt: string | null;
   closeReason: string | null;

@@ -156,3 +156,30 @@ test("календарь: будущие дни помечены, прошедш
   // Выходной будущей пятницы известен заранее — он не зависит от сделок.
   assert.equal(dayOf(days, 4)?.dayOff, true);
 });
+
+test("календарь: сделка «не учитывается» — вне R дня, но в сериях остаётся", () => {
+  // trades.stats_excluded (просьба пользователя от 10.12.2026). 09.12: тейк +2R днём и
+  // исключённый ночной тейк 10.12 в 05:00 МСК (торговый день ещё 09.12).
+  const days = calendar([
+    trade({ day: "2026-12-09", resultR: 2 }),
+    { ...trade({ day: "2026-12-10", hourLocal: 5, resultR: 1 }), statsExcluded: true },
+  ]);
+  assert.equal(dayOf(days, 9)?.r, 2);
+  assert.equal(dayOf(days, 9)?.trades, 1);
+
+  // День, где была только исключённая сделка, — без суммы, но и не выходной: сделка
+  // была, правила её видят.
+  const only = calendar([{ ...trade({ day: "2026-12-02", resultR: 1 }), statsExcluded: true }]);
+  assert.equal(dayOf(only, 2)?.r, null);
+  assert.equal(dayOf(only, 2)?.trades, 0);
+  assert.equal(dayOf(only, 2)?.dayOff, false);
+
+  // Серия стопов (#21) видит исключённый стоп так же, как риск-движок: 07.12 закрылся
+  // стопом, 08.12 открылся исключённым стопом → 09.12 выходной.
+  const streak = calendar([
+    trade({ day: "2026-12-07", hourLocal: 18, resultR: -1 }),
+    { ...trade({ day: "2026-12-08", resultR: -1 }), statsExcluded: true },
+  ]);
+  assert.equal(dayOf(streak, 9)?.dayOff, true);
+  assert.equal(dayOf(streak, 8)?.r, null);
+});
