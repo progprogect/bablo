@@ -370,6 +370,10 @@ POST /api/withdrawals/check-bingx — разовая сверка с истор�
 POST /api/pause                 — добровольная пауза «поберечь депозит»: лок
                                    voluntary_pause в risk_locks на 2 часа
                                    (docs/RISK_ENGINE.md, правило #13)
+POST /api/pause/day             — { kind: "valerian" | "walk" }: кнопки «Валерьянка» и
+                                   «Гулять» на главном экране, лок valerian / walk в
+                                   risk_locks до конца торгового дня (Валерьянка с 17:00 —
+                                   до конца завтрашнего; правило #25)
 POST /api/admin/refresh-balance — разовый запрос баланса у BingX по кнопке в админке:
                                    возвращает { date, equity, balance, snapshotUpdated } и
                                    ПЕРЕЗАПИСЫВАЕТ снимок эквити за сегодня (обычный снимок

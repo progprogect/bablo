@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDayOffBlock,
+  buildSelfDayOffBlock,
   buildVoluntaryPauseBlock,
   dayStopLimitForDayKey,
   dayTakeLimitForDayKey,
@@ -837,4 +838,39 @@ test("правило #24: действует только в дни «одног
     evaluateWeekdayOffPlanCloseBlock(new Date(`${MONDAY}T09:00:00Z`), offPlan, CONFIG, "не дата"),
     null,
   );
+});
+
+/** Момент по московскому времени (UTC+3, как CONFIG.tzOffsetMinutes). */
+function msk(iso: string): Date {
+  return new Date(`${iso}+03:00`);
+}
+
+test("правило #25: «Гулять» закрывает торговлю до конца торгового дня (07:00)", () => {
+  for (const at of ["2026-12-10T08:00:00", "2026-12-10T16:59:00", "2026-12-10T21:00:00"]) {
+    const block = buildSelfDayOffBlock("walk", msk(at), CONFIG);
+    assert.equal(block.type, "walk", at);
+    assert.equal(block.until.toISOString(), msk("2026-12-11T07:00:00").toISOString(), at);
+    assert.match(block.reason, /Гуляем/);
+  }
+  // Ночь до 07:00 — тот же торговый день: «Гулять» в 02:00 закрывает до 07:00 этого утра.
+  const night = buildSelfDayOffBlock("walk", msk("2026-12-11T02:00:00"), CONFIG);
+  assert.equal(night.until.toISOString(), msk("2026-12-11T07:00:00").toISOString());
+});
+
+test("правило #25: «Валерьянка» до 17:00 — только сегодня (в т.ч. окно 13:00–17:00)", () => {
+  for (const at of ["2026-12-10T07:00:00", "2026-12-10T12:59:00", "2026-12-10T13:00:00", "2026-12-10T16:59:59"]) {
+    const block = buildSelfDayOffBlock("valerian", msk(at), CONFIG);
+    assert.equal(block.type, "valerian", at);
+    assert.equal(block.until.toISOString(), msk("2026-12-11T07:00:00").toISOString(), at);
+    assert.equal(block.reason, "Валерьянка — на сегодня торговля закрыта", at);
+  }
+});
+
+test("правило #25: «Валерьянка» с 17:00 и ночью — сегодня и весь завтрашний день", () => {
+  for (const at of ["2026-12-10T17:00:00", "2026-12-10T23:30:00", "2026-12-11T02:00:00", "2026-12-11T06:59:00"]) {
+    const block = buildSelfDayOffBlock("valerian", msk(at), CONFIG);
+    // Торговый день 10.12 кончается в 07:00 11.12, завтрашний — в 07:00 12.12.
+    assert.equal(block.until.toISOString(), msk("2026-12-12T07:00:00").toISOString(), at);
+    assert.equal(block.reason, "Валерьянка — торговля закрыта на сегодня и завтра", at);
+  }
 });
