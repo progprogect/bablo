@@ -5,12 +5,9 @@ import { BlockedMark } from "../../components/BlockedMark";
 /** Торговый день начинается в 7ч МСК (час сброса дня, см. risk-settings) — список часов идёт 7ч…6ч. */
 const DAY_START_HOUR = 7;
 const HOURS_IN_DAY = 24;
-/**
- * Сразу показываем 7ч…21ч, ночные 22ч…6ч — по кнопке (просьба от 30.08.2026):
- * ночью торговли почти нет, а хвост из пустых часов растягивал карточку.
- */
-const VISIBLE_LAST_HOUR = 21;
-const VISIBLE_HOURS_COUNT = VISIBLE_LAST_HOUR - DAY_START_HOUR + 1;
+const FIRST_VISIBLE_HOUR = 11;
+const LAST_VISIBLE_HOUR = 21;
+const TOGGLE_CLASS = "self-start text-xs font-medium text-accent underline-offset-2 hover:underline";
 /** Час считается прибыльным, если тейков НЕ МЕНЬШЕ половины (ровно 50% тоже — уточнение от 30.08.2026). */
 const STRONG_SHARE = 0.5;
 
@@ -208,18 +205,30 @@ function HoursChart({
   selectedHour: number | null;
   onSelectHour: (hour: number) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [morningExpanded, setMorningExpanded] = useState(false);
+  const [nightExpanded, setNightExpanded] = useState(false);
   const currentHour = useCurrentHour(tzOffsetMinutes);
   const grown = useGrown();
 
   const blocked = new Set(blockedHours);
   const byHour = new Map(items.map((entry) => [entry.hour, entry]));
   const allHours = Array.from({ length: HOURS_IN_DAY }, (_, i) => (DAY_START_HOUR + i) % HOURS_IN_DAY);
-  const hours = expanded ? allHours : allHours.slice(0, VISIBLE_HOURS_COUNT);
+  const hours = allHours.slice(
+    morningExpanded ? 0 : FIRST_VISIBLE_HOUR - DAY_START_HOUR,
+    nightExpanded ? HOURS_IN_DAY : LAST_VISIBLE_HOUR - DAY_START_HOUR + 1,
+  );
 
   return (
     <div className="flex flex-col gap-1">
       <p className="text-xs text-slate-500">Тейки по часам открытия</p>
+      <button
+        type="button"
+        aria-expanded={morningExpanded}
+        onClick={() => setMorningExpanded((current) => !current)}
+        className={TOGGLE_CLASS}
+      >
+        {morningExpanded ? "скрыть" : "показать 7ч–10ч"}
+      </button>
       <ul className="-mx-1 flex flex-col">
         {hours.map((hour) => (
           <HourBar
@@ -239,10 +248,11 @@ function HoursChart({
       )}
       <button
         type="button"
-        onClick={() => setExpanded((current) => !current)}
-        className="self-start text-xs font-medium text-accent underline-offset-2 hover:underline"
+        aria-expanded={nightExpanded}
+        onClick={() => setNightExpanded((current) => !current)}
+        className={TOGGLE_CLASS}
       >
-        {expanded ? "свернуть" : "показать 22ч–6ч"}
+        {nightExpanded ? "свернуть" : "показать 22ч–6ч"}
       </button>
     </div>
   );
