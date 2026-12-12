@@ -19,14 +19,10 @@ import type { TradeSide } from "./math.js";
 export type TrailingLevel = { triggerR: number; slR: number };
 
 const TRAILING_LADDERS: Record<string, TrailingLevel[]> = {
-  /**
-   * Тейк 2R (правило от 14.09.2026, порог поднят с 1.4R до 1.5R 14.10.2026): на 1.5R стоп
-   * ужимается с −1R до −0.5R. Цель другая, чем у лестниц ниже: не забрать часть прибыли,
-   * а вдвое урезать убыток, если цена развернулась почти дойдя до цели. В безубыток стоп
-   * здесь НЕ уводится — до тейка остаётся всего 0.5R, и стоп на входе выбивал бы сделку
-   * прямо перед целью.
-   */
-  "1/2": [{ triggerR: 1.5, slR: -0.5 }],
+  "1/2": [
+    { triggerR: 1.5, slR: -0.5 },
+    { triggerR: 1.8, slR: 1 },
+  ],
   "1/3": [
     { triggerR: 1.9, slR: 0 },
     { triggerR: 2.25, slR: 1 },
@@ -93,7 +89,7 @@ export function decideTrailingSlMove(input: {
   const level = ladder
     .filter(
       (candidate) =>
-        reachedR >= candidate.triggerR &&
+        reachedR + 1e-10 >= candidate.triggerR &&
         (input.appliedTriggerR === null || candidate.triggerR > input.appliedTriggerR),
     )
     .at(-1);

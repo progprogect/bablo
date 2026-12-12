@@ -15,7 +15,7 @@ import { ApiError, selfDayOffRequest, type SelfDayOffKind } from "../../api/clie
  * нажимается — случайное касание текста ничего не закроет.
  *
  * Срок считает сервер (`buildSelfDayOffBlock`): время устройства может не совпадать с
- * таймзоной риск-плана. Подписи поэтому описывают правило, а не конкретную дату.
+ * таймзоной риск-плана. Сроки доступны в aria-label.
  */
 export function SelfDayOffButtons({ onLocked }: { onLocked: () => void }) {
   const [saving, setSaving] = useState<SelfDayOffKind | null>(null);
@@ -42,17 +42,13 @@ export function SelfDayOffButtons({ onLocked }: { onLocked: () => void }) {
           type="button"
           aria-label="Валерьянка: закрыть торговлю на сегодня, с 17:00 — и на завтра"
           disabled={saving !== null}
+          aria-busy={saving === "valerian"}
           onClick={() => lock("valerian")}
           className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full border border-violet-200 bg-violet-50 shadow-sm transition active:scale-95 disabled:opacity-60"
         >
           <FlowerBushIcon className="h-16 w-16" />
         </button>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-sm font-medium text-ink">Валерьянка</span>
-          <span className="text-[11px] leading-tight text-slate-500">
-            {saving === "valerian" ? "Закрываю торговлю…" : "Сегодня без сделок, с 17:00 — и завтра"}
-          </span>
-        </div>
+        <span className="text-sm font-medium text-ink">Валерьянка</span>
       </div>
 
       <div className="flex items-center gap-4">
@@ -61,17 +57,13 @@ export function SelfDayOffButtons({ onLocked }: { onLocked: () => void }) {
           type="button"
           aria-label="Гулять: закрыть торговлю на сегодня"
           disabled={saving !== null}
+          aria-busy={saving === "walk"}
           onClick={() => lock("walk")}
           className="ml-2 flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 shadow-sm transition active:scale-95 disabled:opacity-60"
         >
           <FootprintsIcon className="h-11 w-11" />
         </button>
-        <div className="ml-2 flex flex-col gap-0.5">
-          <span className="text-sm font-medium text-ink">Гулять</span>
-          <span className="text-[11px] leading-tight text-slate-500">
-            {saving === "walk" ? "Закрываю торговлю…" : "Сегодня без сделок"}
-          </span>
-        </div>
+        <span className="ml-2 text-sm font-medium text-ink">Гулять</span>
       </div>
 
       {error && <p className="text-xs text-red-600">{error}</p>}

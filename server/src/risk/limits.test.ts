@@ -534,11 +534,15 @@ test("buildDayOffBlock: ночь с выходной пятницы на суб�
   assert.deepEqual(block.until, new Date("2026-12-05T04:00:00Z"));
 });
 
-test("buildDayOffBlock: с 07.12.2026 пятница снова торговый день", () => {
+test("buildDayOffBlock: 11 декабря рабочее, с 18 декабря пятницы выходные", () => {
   // Просьба пользователя от 07.12.2026. Прошлые выходные пятницы при этом остаются
   // выходными — их видно в календаре (история не переписывается).
   assert.equal(buildDayOffBlock(new Date("2026-12-11T09:00:00Z"), "2026-12-11", CONFIG), null);
-  assert.equal(buildDayOffBlock(new Date("2026-12-18T09:00:00Z"), "2026-12-18", CONFIG), null);
+  for (const day of ["2026-12-18", "2026-12-25", "2027-01-01"]) {
+    const block = buildDayOffBlock(new Date(day + "T09:00:00Z"), day, CONFIG);
+    assert.ok(block);
+    assert.equal(block.until.getTime(), Date.parse(day + "T04:00:00Z") + 86400000);
+  }
   assert.ok(buildDayOffBlock(new Date("2026-11-06T09:00:00Z"), "2026-11-06", CONFIG));
 });
 
@@ -850,7 +854,7 @@ test("правило #25: «Гулять» закрывает торговлю �
     const block = buildSelfDayOffBlock("walk", msk(at), CONFIG);
     assert.equal(block.type, "walk", at);
     assert.equal(block.until.toISOString(), msk("2026-12-11T07:00:00").toISOString(), at);
-    assert.match(block.reason, /Гуляем/);
+    assert.match(block.reason, /время немного побыть вне рынка/);
   }
   // Ночь до 07:00 — тот же торговый день: «Гулять» в 02:00 закрывает до 07:00 этого утра.
   const night = buildSelfDayOffBlock("walk", msk("2026-12-11T02:00:00"), CONFIG);
@@ -862,7 +866,7 @@ test("правило #25: «Валерьянка» до 17:00 — только �
     const block = buildSelfDayOffBlock("valerian", msk(at), CONFIG);
     assert.equal(block.type, "valerian", at);
     assert.equal(block.until.toISOString(), msk("2026-12-11T07:00:00").toISOString(), at);
-    assert.equal(block.reason, "Валерьянка — на сегодня торговля закрыта", at);
+    assert.match(block.reason, /Прислушайся к себе/, at);
   }
 });
 
@@ -871,6 +875,21 @@ test("правило #25: «Валерьянка» с 17:00 и ночью — с
     const block = buildSelfDayOffBlock("valerian", msk(at), CONFIG);
     // Торговый день 10.12 кончается в 07:00 11.12, завтрашний — в 07:00 12.12.
     assert.equal(block.until.toISOString(), msk("2026-12-12T07:00:00").toISOString(), at);
-    assert.equal(block.reason, "Валерьянка — торговля закрыта на сегодня и завтра", at);
+    assert.match(block.reason, /Прислушайся к себе/, at);
   }
+});
+
+test("ВС: один стоп или тейк любого размера закрывает день независимо от номера сделки", () => {
+  const day = "2026-12-13";
+  const now = new Date(day + "T11:00:00Z");
+  for (const sumR of [0.2, 1, 2, 3, -1]) {
+    const win = sumR > 0;
+    const blocks = evaluateDailyLimitBlocks(now, counters({
+      sumR, tpCount: win ? 1 : 0, slCount: win ? 0 : 1,
+    }), CONFIG, day);
+    assert.deepEqual(blocks.map(b => b.type), [win ? "daily_take_profits" : "daily_stop_losses"]);
+    assert.equal(blocks[0]?.until.toISOString(), "2026-12-14T04:00:00.000Z");
+  }
+  assert.deepEqual(evaluateDailyLimitBlocks(now, counters({ sumR: 0 }), CONFIG, day), []);
+  assert.equal(evaluateFirstStopClosesDayBlock(now, { outcome: "sl" }, CONFIG, day), null);
 });

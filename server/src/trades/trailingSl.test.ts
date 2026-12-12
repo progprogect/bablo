@@ -36,9 +36,9 @@ test("1/2: до 1.5R — ничего, на 1.5R — стоп на −0.5R (вд
   const atLevel = decideTrailingSlMove({ ...twoR, price: 107.5 });
   assert.deepEqual(atLevel, { action: "move", triggerR: 1.5, slR: -0.5, newSlPrice: 97.5 });
 
-  // Ступень одна и срабатывает один раз — дальше до тейка 2R ничего не двигаем.
+  // До следующей ступени повторного переноса нет.
   assert.equal(
-    decideTrailingSlMove({ ...twoR, appliedTriggerR: 1.5, currentSlPrice: 97.5, price: 109 }).action,
+    decideTrailingSlMove({ ...twoR, appliedTriggerR: 1.5, currentSlPrice: 97.5, price: 108.99 }).action,
     "skip",
   );
 });
@@ -200,4 +200,16 @@ test("уровни считаются от исходного риска, а н�
   // Стоп уже подтянут на 99, но 1R остаётся 5 (riskUsd/quantity): 1.9R — это 109.5.
   assert.equal(decideTrailingSlMove({ ...base, currentSlPrice: 99, price: 108 }).action, "skip");
   assert.equal(decideTrailingSlMove({ ...base, currentSlPrice: 99, price: 109.5 }).action, "move");
+});
+
+test("1/2: на 1.8R стоп на +1R, включая скачок через первую ступень", () => {
+  const trade = { ...base, rrPreset: "1/2", price: 109 };
+  const expected = { action: "move", triggerR: 1.8, slR: 1, newSlPrice: 105 };
+  assert.deepEqual(decideTrailingSlMove(trade), expected);
+  assert.deepEqual(decideTrailingSlMove({ ...trade, currentSlPrice: 97.5, appliedTriggerR: 1.5 }), expected);
+  assert.deepEqual(decideTrailingSlMove({ ...trade, side: "short", price: 91, currentSlPrice: 105 }),
+    { ...expected, newSlPrice: 95 });
+  assert.equal(decideTrailingSlMove({ ...trade, currentSlPrice: 106 }).action, "settle");
+  assert.equal(decideTrailingSlMove({ ...trade, appliedTriggerR: 1.8 }).action, "skip");
+  assert.equal(decideTrailingSlMove({ ...trade, partialTpPrice: 108 }).action, "skip");
 });
