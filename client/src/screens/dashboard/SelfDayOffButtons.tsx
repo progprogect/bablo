@@ -10,9 +10,7 @@ import { ApiError, selfDayOffRequest, type SelfDayOffKind } from "../../api/clie
  *   завтрашний. Крупная, с кустиком цветов (валериана цветёт розовыми зонтиками).
  * - «Гулять» — на весь текущий торговый день. Под Валерьянкой и чуть меньше её.
  *
- * Стоят слева, не по центру, — так просила пользователь. Кнопка — только сам круг:
- * блокировку снять нельзя, а подтверждения нет (её выбор), поэтому подпись рядом не
- * нажимается — случайное касание текста ничего не закроет.
+ * Названия внутри кругов под рисунками. Одно нажатие закрывает торговлю без подтверждения.
  *
  * Срок считает сервер (`buildSelfDayOffBlock`): время устройства может не совпадать с
  * таймзоной риск-плана. Сроки доступны в aria-label.
@@ -37,34 +35,30 @@ export function SelfDayOffButtons({ onLocked }: { onLocked: () => void }) {
 
   return (
     <div className="flex flex-col items-start gap-3 px-6">
-      <div className="flex items-center gap-4">
-        <button
-          type="button"
-          aria-label="Валерьянка: закрыть торговлю на сегодня, с 17:00 — и на завтра"
-          disabled={saving !== null}
-          aria-busy={saving === "valerian"}
-          onClick={() => lock("valerian")}
-          className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full border border-violet-200 bg-violet-50 shadow-sm transition active:scale-95 disabled:opacity-60"
-        >
-          <FlowerBushIcon className="h-16 w-16" />
-        </button>
-        <span className="text-sm font-medium text-ink">Валерьянка</span>
-      </div>
+      <button
+        type="button"
+        aria-label="Валерьянка: закрыть торговлю на сегодня, с 17:00 — и на завтра"
+        disabled={saving !== null}
+        aria-busy={saving === "valerian"}
+        onClick={() => lock("valerian")}
+        className="flex h-24 w-24 shrink-0 flex-col items-center justify-center pb-2 text-[11px] font-medium leading-3 text-ink rounded-full border border-violet-200 bg-violet-50 shadow-sm transition active:scale-95 disabled:opacity-60"
+      >
+        <FlowerBushIcon className="h-12 w-12" />
+        <span>Валерьянка</span>
+      </button>
 
-      <div className="flex items-center gap-4">
-        {/* Центр меньшего круга — под центром Валерьянки: (h-24 − h-20) / 2 = ml-2. */}
-        <button
-          type="button"
-          aria-label="Гулять: закрыть торговлю на сегодня"
-          disabled={saving !== null}
-          aria-busy={saving === "walk"}
-          onClick={() => lock("walk")}
-          className="ml-2 flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 shadow-sm transition active:scale-95 disabled:opacity-60"
-        >
-          <FootprintsIcon className="h-11 w-11" />
-        </button>
-        <span className="ml-2 text-sm font-medium text-ink">Гулять</span>
-      </div>
+      {/* Центр меньшего круга — под центром Валерьянки: (h-24 − h-20) / 2 = ml-2. */}
+      <button
+        type="button"
+        aria-label="Гулять: закрыть торговлю на сегодня"
+        disabled={saving !== null}
+        aria-busy={saving === "walk"}
+        onClick={() => lock("walk")}
+        className="ml-2 flex h-20 w-20 shrink-0 flex-col items-center justify-center pb-2 text-[11px] font-medium leading-3 text-ink rounded-full border border-emerald-200 bg-emerald-50 shadow-sm transition active:scale-95 disabled:opacity-60"
+      >
+        <FootprintsIcon className="h-10 w-10" />
+        <span>Гулять</span>
+      </button>
 
       {error && <p className="text-xs text-red-600">{error}</p>}
     </div>

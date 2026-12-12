@@ -160,15 +160,17 @@ export function History() {
               того как цена дошла до тейка/стопа. Работает вместе с фильтром часа.
               Не кнопка, а кликабельный текст как «показать все» (просьба пользователя
               вечером того же дня); розовый — цвет интуитивных карточек в списке. */}
-          <div className="mx-4 text-right">
+          <div className="mx-4 -my-3 flex justify-end">
             <button
               type="button"
+              aria-label="Интуитивное вмешательство"
+              aria-pressed={intuitiveFilter}
               onClick={() => setIntuitiveFilter((current) => !current)}
-              className={`text-xs font-medium underline-offset-2 hover:underline ${
+              className={`text-[11px] font-medium underline-offset-2 hover:underline ${
                 intuitiveFilter ? "text-pink-700 underline" : "text-pink-600"
               }`}
             >
-              Интуитивное вмешательство{intuitiveFilter ? ` · ${total}` : ""}
+              Инт.вм.{intuitiveFilter ? ` · ${total}` : ""}
             </button>
           </div>
 

@@ -220,7 +220,6 @@ function HoursChart({
 
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs text-slate-500">Тейки по часам открытия</p>
       <button
         type="button"
         aria-expanded={morningExpanded}
@@ -259,7 +258,7 @@ function HoursChart({
 }
 
 /**
- * Карточка-подсказка над списком сделок. С 11.09.2026 в ней остались ТОЛЬКО часы:
+ * Карточка «Винрейт» над списком сделок. С 11.09.2026 в ней остались ТОЛЬКО часы:
  * статистика по пресетам R/R, типичный час дневной цели и «время отработки 1/3»
  * убраны по просьбе пользователя (серверные расчёты удалены вместе с ними).
  *
@@ -287,7 +286,7 @@ export function InsightPanel({
 
   return (
     <div className="mx-4 flex flex-col gap-2 rounded-2xl border border-line bg-card p-4 shadow-sm">
-      <h3 className="text-sm font-medium text-ink">Подсказка</h3>
+      <h3 className="text-sm font-medium text-ink">Винрейт</h3>
       <HoursChart
         items={hourlyOutcomes}
         tzOffsetMinutes={tzOffsetMinutes}
