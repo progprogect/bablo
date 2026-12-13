@@ -6,12 +6,10 @@ import {
 import { getRiskSettings } from "../db/repositories/settings.js";
 import {
   buildWindow,
-  describeScheduleBlock,
   hoursBlockedAt,
   validateHourBlockInput,
   type ManualBlock,
 } from "./manualBlocks.js";
-import { type Block } from "./limits.js";
 
 /**
  * I/O-обвязка ручных блокировок торговли: чистые решения — в manualBlocks.ts, здесь —
@@ -22,21 +20,11 @@ import { type Block } from "./limits.js";
 /** Ошибка валидации заявки на блокировку — API превращает её в ответ 400/409. */
 export class ManualBlockValidationError extends Error {}
 
-function toManualBlock(row: ManualTradingBlockRow): ManualBlock {
+export function toManualBlock(row: ManualTradingBlockRow): ManualBlock {
   if (row.kind === "hour") {
     return { kind: "hour", hour: row.hour ?? 0, endsAt: row.endsAt };
   }
   return { kind: "window", startsAt: row.startsAt, endsAt: row.endsAt };
-}
-
-/**
- * Что закрывает торговлю по расписанию прямо сейчас — для риск-гейта и дашборда, или null.
- * Только ручные блокировки из БД: постоянных часов правил не осталось — правило #18
- * («11:00 в пятницу») убрано 04.12.2026 по просьбе пользователя.
- */
-export async function evaluateManualTradingBlock(now: Date = new Date()): Promise<Block | null> {
-  const [rows, settings] = await Promise.all([listRelevantManualBlocks(now), getRiskSettings()]);
-  return describeScheduleBlock(now, rows.map(toManualBlock), settings.tzOffsetMinutes);
 }
 
 /** Часы, закрытые прямо сейчас вручную, — замки в гистограмме подсказки. */

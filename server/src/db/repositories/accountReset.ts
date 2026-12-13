@@ -1,5 +1,5 @@
 import { getDb } from "../client.js";
-import { dailyStats, riskLocks, riskState, trades } from "../schema.js";
+import { dailyStats, lockExceptions, riskLocks, riskState, trades } from "../schema.js";
 
 /**
  * Полный сброс данных, привязанных к конкретному BingX-аккаунту: история сделок,
@@ -13,6 +13,7 @@ export async function resetAccountData(): Promise<{ tradesDeleted: number }> {
   return db.transaction(async (tx) => {
     const deletedTrades = await tx.delete(trades).returning({ id: trades.id });
     await tx.delete(riskLocks);
+    await tx.delete(lockExceptions);
     await tx.delete(dailyStats);
     await tx.delete(riskState);
     return { tradesDeleted: deletedTrades.length };

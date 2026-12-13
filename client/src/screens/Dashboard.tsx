@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, getDashboard } from "../api/client";
+import { ApiError, getDashboard, getRiskSnapshot } from "../api/client";
 import { subscribeToEvents } from "../api/sse";
 import type { ActiveTradeView, DashboardResponse } from "../api/types";
 import { AssetTabs } from "../components/AssetTabs";
@@ -53,9 +53,27 @@ export function Dashboard() {
       onPrice: ({ symbol, price }) => {
         setLivePrices((current) => ({ ...current, [symbol]: price }));
       },
-      onRefresh: () => loadDashboard(),
+      onRefresh: ({ reason }) => {
+        loadDashboard();
+        if (reason === "lock.dismissed") {
+          // Не ждём баланс и позиции биржи, чтобы убрать снятую блокировку.
+          const seq = loadSeqRef.current;
+          getRiskSnapshot().then(risk => {
+            if (seq !== loadSeqRef.current) return;
+            setData(current => current && {
+              ...current, risk,
+              notices: current.notices?.filter(n => n.id !== "day-off" ||
+                risk.activeLocks.some(lock => lock.type === "weekday_day_off")),
+            });
+          }).catch(() => { /* Полный запрос выше остаётся резервным. */ });
+        }
+      },
     });
-    return unsubscribe;
+    window.addEventListener("focus", loadDashboard);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", loadDashboard);
+    };
   }, []);
 
   function loadDashboard() {

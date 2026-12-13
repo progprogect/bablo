@@ -407,3 +407,15 @@ export const getMonthTrades = (year: number, month: number) =>
   request<{ trades: Trade[]; exchange: MonthExchangeSummary | null }>(
     `/trades/month?year=${year}&month=${month}`,
   );
+
+export type AdminLocks = {
+  tzOffsetMinutes: number;
+  items: { key: string; reason: string; symbol?: string; until: string; expires: string }[];
+};
+
+export const getAdminLocks = () => request<AdminLocks>("/admin/locks", { cache: "no-store" });
+export const dismissAdminLock = (key: string) =>
+  request<{ ok: true }>("/admin/locks/dismiss", { method: "POST", body: JSON.stringify({ key }) });
+
+export const getRiskSnapshot = () =>
+  request<DashboardResponse["risk"]>("/risk/snapshot", { cache: "no-store" });

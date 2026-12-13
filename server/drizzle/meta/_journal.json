@@ -218,6 +218,13 @@
       "when": 1796900000000,
       "tag": "0030_stats_excluded",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797160000000,
+      "tag": "0031_lock_exceptions",
+      "breakpoints": true
     }
   ]
 }

@@ -40,13 +40,15 @@ async function captureTodaysEquity(
 
 export async function registerDashboardRoutes(app: FastifyInstance): Promise<void> {
   app.get("/dashboard", { preHandler: requireAuth }, async () => {
-    const [credentials, assets, activeTrade, risk, notices] = await Promise.all([
+    const [credentials, assets, activeTrade, risk, dayNotices] = await Promise.all([
       getBingxCredentials(),
       listActiveAssets(),
       getActiveTradeView(),
       getRiskSnapshot(),
       listDayNotices(),
     ]);
+    const notices = dayNotices.filter(notice => notice.id !== "day-off" ||
+      risk.activeLocks.some(lock => lock.type === "weekday_day_off"));
     const externalPositions = await getExternalPositions(activeTrade?.symbol);
 
     // Позиции на бирже нет, а сделка в БД активна — ACCOUNT_UPDATE о закрытии потерян

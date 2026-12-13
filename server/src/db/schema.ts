@@ -60,6 +60,14 @@ export const riskLocks = pgTable("risk_locks", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Журнал разовых исключений. Исходные ограничения остаются на месте. */
+export const lockExceptions = pgTable("lock_exceptions", {
+  key: text("key").primaryKey(),
+  reason: text("reason").notNull(),
+  expires: timestamp("expires", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Сделки: от открытия до расширенного трекинга для статистики. */
 export const trades = pgTable("trades", {
   id: serial("id").primaryKey(),

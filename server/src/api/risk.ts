@@ -1,3 +1,4 @@
+import { getRiskSnapshot } from "../risk/service.js";
 import type { FastifyInstance } from "fastify";
 import { listRiskLevels } from "../db/repositories/riskLevels.js";
 import { requireAuth } from "./plugins/auth-guard.js";
@@ -9,6 +10,7 @@ import { requireAuth } from "./plugins/auth-guard.js";
  * на admin-неймспейс.
  */
 export async function registerRiskRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/risk/snapshot", { preHandler: requireAuth }, async () => getRiskSnapshot());
   app.get("/risk/levels", { preHandler: requireAuth }, async () => {
     return listRiskLevels();
   });

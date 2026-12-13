@@ -6,7 +6,7 @@ import {
   addTradeResultToDailyStats,
   replaceDailyStats,
 } from "../db/repositories/dailyStats.js";
-import { listActiveLocks, replaceManagedLocks } from "../db/repositories/riskLocks.js";
+import { replaceManagedLocks } from "../db/repositories/riskLocks.js";
 import { getRiskSettings } from "../db/repositories/settings.js";
 import {
   getActiveTrade,
@@ -17,7 +17,7 @@ import {
 import { computeRiskUsd, parseRRRatio } from "../trades/math.js";
 import { computeResult } from "../trades/result.js";
 import { applyTradeResult, computeMaxQuantity, getLevelDef, riskSizeToleranceRatio } from "./ladder.js";
-import { evaluateManualTradingBlock } from "./manualBlocksService.js";
+import { resolveLocks } from "./lockService.js";
 import { stopDistanceLimitsFrom, type StopDistanceLimits } from "./stopDistance.js";
 import {
   createRequirementsForLevelUp,
@@ -25,7 +25,6 @@ import {
 } from "../withdrawals/service.js";
 import { withdrawalBlockReason } from "./withdrawals.js";
 import {
-  buildDayOffBlock,
   evaluateAssetSlBlocks,
   evaluateCooldownBlock,
   evaluateDailyLimitBlocks,
@@ -37,7 +36,6 @@ import {
   MAX_RR_AFTER_STOP,
   pickEffectiveBlock,
   type Block,
-  type BlockType,
 } from "./limits.js";
 import {
   buildStreakDayOffBlock,
@@ -131,7 +129,7 @@ function toLockView(lock: {
   type: string;
   reason: string;
   until: Date;
-  symbol: string | null;
+  symbol?: string | null;
 }): RiskLockView {
   return {
     type: lock.type,
@@ -154,17 +152,15 @@ export async function previousTradeWasStop(): Promise<boolean> {
 
 export async function getRiskSnapshot(): Promise<RiskSnapshot> {
   const now = new Date();
-  const [stateRow, levels, settings, activeTrade, locks, manualBlock, lastWasStop, pendingWithdrawals] =
+  const [stateRow, levels, activeTrade, { locks, settings, last }, pendingWithdrawals] =
     await Promise.all([
       getOrCreateRiskState(),
       listRiskLevelDefs(),
-      getRiskSettings(),
       getActiveTrade(),
-      listActiveLocks(now),
-      evaluateManualTradingBlock(now),
-      previousTradeWasStop(),
+      resolveLocks(now),
       listPendingWithdrawalRequirements(),
     ]);
+  const lastWasStop = last !== null && outcomeOfTrade(last) === "sl";
 
   const dayKey = getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes);
   const dailySumR = await getDailySumR(dayKey);
@@ -172,15 +168,6 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
 
   const globalLocks = locks.filter((l) => isGlobalBlock(l));
   const assetSlLocks = locks.filter((l) => l.type === "asset_sl_today");
-  // Ручная блокировка не лежит в risk_locks (часы повторяются каждый день, окна заданы
-  // наперёд) — досчитываем её здесь и кладём в общий список, чтобы UI не знал про
-  // разницу в источнике.
-  // Выходной день недели (правило #19) — туда же: он тоже не хранится в risk_locks, а
-  // выводится из ключа торгового дня.
-  const dayOffBlock = buildDayOffBlock(now, dayKey, settings);
-  const manualLocks = [manualBlock, dayOffBlock]
-    .filter((block): block is Block => block !== null)
-    .map((block) => ({ ...block, symbol: null }));
 
   return {
     currentLevel: stateRow.currentLevel,
@@ -189,7 +176,7 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
     requiredR: levelDef?.requiredR ?? null,
     dailySumR,
     hasActiveTrade: activeTrade !== null,
-    activeLocks: [...globalLocks, ...manualLocks].map(toLockView),
+    activeLocks: globalLocks.map(toLockView),
     assetSlLocks: assetSlLocks.map(toLockView),
     maxTpRatio: lastWasStop ? MAX_RR_AFTER_STOP : null,
     pendingWithdrawals,
@@ -228,30 +215,8 @@ export async function checkCanOpenTrade(
     throw new RiskBlockedError(withdrawalReason);
   }
 
-  const now = new Date();
-  const [locks, manualBlock, settings] = await Promise.all([
-    listActiveLocks(),
-    evaluateManualTradingBlock(now),
-    getRiskSettings(),
-  ]);
-  const globalCandidates: Block[] = locks.map((l) => ({
-    type: l.type as BlockType,
-    reason: l.reason,
-    until: l.until,
-    symbol: l.symbol ?? undefined,
-  }));
-  if (manualBlock) {
-    globalCandidates.push(manualBlock);
-  }
-  const dayOffBlock = buildDayOffBlock(
-    now,
-    getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes),
-    settings,
-  );
-  if (dayOffBlock) {
-    globalCandidates.push(dayOffBlock);
-  }
-  const effective = pickEffectiveBlock(globalCandidates);
+  const { locks } = await resolveLocks();
+  const effective = pickEffectiveBlock(locks);
   if (effective) {
     throw new RiskBlockedError(effective.reason, effective.until);
   }

@@ -1,3 +1,4 @@
+import { adminLocks, dismissLock } from "../risk/lockService.js";
 import type { FastifyInstance } from "fastify";
 import { BingXApiError, EXCHANGE_ERROR_STATUS, getBalance } from "../bingx/client.js";
 import {
@@ -85,6 +86,19 @@ function isValidDateKey(value: unknown): value is string {
 
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", requireAuth);
+
+  app.get("/admin/locks", async () => adminLocks());
+  app.post<{ Body: { key?: unknown } }>("/admin/locks/dismiss", async (request, reply) => {
+    const key = request.body?.key;
+    if (typeof key !== "string" || !key || key.length > 512) {
+      return reply.code(400).send({ error: "Выберите одно ограничение" });
+    }
+    if (!(await dismissLock(key))) {
+      return reply.code(409).send({ error: "Ограничение изменилось или уже снято. Обновите список." });
+    }
+    eventBus.emitTyped("refresh", { reason: "lock.dismissed" });
+    return { ok: true };
+  });
 
   // --- BingX ключи ---
 
