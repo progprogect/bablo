@@ -15,6 +15,12 @@ import { SelfDayOffButtons } from "./dashboard/SelfDayOffButtons";
 import { WithdrawalRequiredPanel } from "./dashboard/WithdrawalRequiredPanel";
 import { RiskTreeSheet } from "./dashboard/RiskTreeSheet";
 
+// Только закрытие дня по итогам сделок. Короткие паузы и расписание оставляют подсказки.
+const TRADE_DAY_LOCKS = new Set([
+  "daily_loss", "daily_stop_losses", "daily_take_profits", "daily_mixed_outcomes",
+  "first_strong_tp", "weekday_off_plan_close", "first_stop_closes_day", "take_streak", "edge_stops",
+]);
+
 const LEVEL_UP_GLOW_MS = 2500;
 
 /** Показываем equity как на BingX — без лишнего округления до 2 знаков. */
@@ -133,6 +139,8 @@ export function Dashboard() {
   // показывается либо плашка блокировки, либо (стоп по активу +) выбор актива и форма.
   const showEntryArea = !data.activeTrade && !hasExternalPositions && pendingWithdrawals.length === 0;
 
+  const dayClosed = showEntryArea && data.risk.activeLocks.some(lock => TRADE_DAY_LOCKS.has(lock.type));
+
   return (
     <section className="flex flex-1 flex-col gap-6 pt-10">
       <BalanceCard balance={data.balance} balanceError={data.balanceError} />
@@ -146,7 +154,7 @@ export function Dashboard() {
       />
 
       {/* Условия сегодняшнего дня — над всем, что касается входа: их читают до решения. */}
-      <DayNotices notices={data.notices ?? []} />
+      {!dayClosed && <DayNotices notices={data.notices ?? []} />}
 
       {treeOpen && (
         <RiskTreeSheet

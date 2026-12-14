@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ApiError,
   changeTpPresetRequest,
@@ -124,6 +124,34 @@ function computePartialPotentialPnl(trade: ActiveTradeView, targetPrice: number)
   return delta * partialQty;
 }
 
+// Та же граница, что в server/src/trades/tpChangeWindow.ts.
+const TP_WINDOW_MS = 15 * 60_000;
+
+function useTpCountdown(openedAt: string): string | null {
+  const end = Date.parse(openedAt) + TP_WINDOW_MS;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    let timer: number;
+    function update() {
+      window.clearTimeout(timer);
+      tick(value => value + 1);
+      const left = end - Date.now();
+      if (left > 0) timer = window.setTimeout(update, left % 1000 || 1000);
+    }
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [end]);
+
+  const left = end - Date.now();
+  if (!(left > 0 && left <= TP_WINDOW_MS)) return null;
+  const seconds = Math.ceil(left / 1000);
+  return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+}
+
 export function ActiveTradeCard({
   trade,
   livePrice,
@@ -162,19 +190,6 @@ export function ActiveTradeCard({
     ? computePartialPotentialPnl(trade, Number(trade.partialTpPrice))
     : null;
 
-  const isFullyConfigured = Boolean(trade.tpPrice);
-  // Кнопка «Закрыть сделку» видна всегда (просьба пользователя от 22.11.2026; раньше после
-  // настройки TP она пряталась и оставалась только аварийным путём при positionFlat).
-  const showCloseButton = true;
-  // Кнопка «Закрыть 70% по рынку и стоп на Б/У» жила 22.11–08.12.2026 и убрана по просьбе
-  // пользователя («она вообще не нужна»). Частичная фиксация ЛИМИТКОЙ на шаге 2 осталась:
-  // это другой механизм — уровень, заданный заранее, а не закрытие по рынку сейчас.
-  /**
-   * Инлайн-подтверждение «Вы уверены? да / нет» вместо window.confirm (просьба
-   * пользователя от 22.11.2026): системный диалог iOS с «ОК/Отмена» выбивается из
-   * приложения, а свой вопрос появляется на месте нажатой строки — вторая строка
-   * остаётся видна, и понятно, что именно подтверждаешь.
-   */
   const [confirmingAction, setConfirmingAction] = useState<"close" | null>(null);
 
   /**
@@ -187,7 +202,8 @@ export function ActiveTradeCard({
    * одним тапом по соседней кнопке, а цена ждать не будет.
    */
   const [changingPreset, setChangingPreset] = useState<string | null>(null);
-  const showTpPresets = isFullyConfigured && !trade.positionFlat;
+  const countdown = useTpCountdown(trade.openedAt);
+  const showTpPresets = Boolean(trade.tpPrice) && !trade.positionFlat && countdown !== null;
   const currentRatio = trade.rrPreset ? parseRRRatio(trade.rrPreset) : null;
   const tpPresetOptions = TP_CHANGE_PRESETS.filter((preset) => {
     const ratio = parseRRRatio(preset);
@@ -310,41 +326,8 @@ export function ActiveTradeCard({
         />
       )}
 
-      {/* Смена цели одной строкой: слева текущая, справа — кнопки на остальные. Это
-          компактнее «Редактировать» с выпадающим списком (просьба пользователя от
-          08.12.2026 допускала оба варианта) и короче на один тап. */}
-      {showTpPresets && tpPresetOptions.length > 0 && (
-        <div className="flex items-center justify-between gap-2 border-t border-line pt-3 text-xs">
-          <span className="text-slate-500">
-            Тейк{currentRatio !== null ? ` ${trimTrailingZeros(currentRatio, 1)}R` : ""}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="text-slate-400">поменять на</span>
-            {tpPresetOptions.map((preset) => {
-              const ratio = parseRRRatio(preset);
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={changingPreset !== null || isClosing}
-                  onClick={() => handleChangeTpPreset(preset)}
-                  className="rounded-full border border-line px-2.5 py-1 font-medium text-accent disabled:opacity-50"
-                >
-                  {changingPreset === preset
-                    ? "…"
-                    : `${ratio !== null ? trimTrailingZeros(ratio, 1) : preset}R`}
-                </button>
-              );
-            })}
-          </span>
-        </div>
-      )}
-
-      {/* Закрытие — кликабельный текст, не крупная кнопка (просьба пользователя от
-          22.11.2026): случайный тап по большой кнопке на боевом счёте страшнее, чем
-          лишний взгляд в поисках строки. Тап заменяет строку вопросом «Вы уверены?». */}
-      {showCloseButton &&
-        (confirmingAction === "close" ? (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        {confirmingAction === "close" ? (
           <p className="py-1 text-center text-sm text-slate-600">
             Вы уверены?{" "}
             <button
@@ -372,7 +355,31 @@ export function ActiveTradeCard({
           >
             {isClosing ? "Закрываю…" : "Закрыть сделку"}
           </button>
-        ))}
+        )}
+        {showTpPresets && tpPresetOptions.length > 0 && confirmingAction === null && (
+          <span className="ml-auto flex items-center gap-1.5 text-xs">
+            <span className="tabular-nums text-slate-500" aria-label={`До конца смены тейка ${countdown}`}>
+              {countdown}
+            </span>
+            {tpPresetOptions.map((preset) => {
+              const ratio = parseRRRatio(preset);
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={changingPreset !== null || isClosing}
+                  onClick={() => handleChangeTpPreset(preset)}
+                  className="rounded-full border border-line px-2.5 py-1 font-medium text-accent disabled:opacity-50"
+                >
+                  {changingPreset === preset
+                    ? "…"
+                    : `${ratio !== null ? trimTrailingZeros(ratio, 1) : preset}R`}
+                </button>
+              );
+            })}
+          </span>
+        )}
+      </div>
       {closeError && <p className="text-center text-xs text-red-600">{closeError}</p>}
     </div>
   );

@@ -1,3 +1,4 @@
+import { canChangeTp } from "./tpChangeWindow.js";
 import {
   EXCHANGE_ERROR_STATUS,
   ensureOneWayMode,
@@ -1360,6 +1361,10 @@ export async function changeTakeProfitPreset(
       : totalQuantity;
 
   const exitSide: OrderSide = side === "long" ? "SELL" : "BUY";
+  // Проверка перед заменой ордера. Первичная постановка и автоматика идут отдельно.
+  if (!canChangeTp(trade.openedAt, Date.now())) {
+    throw new TradeError("Изменить тейк можно только в первые 15 минут после открытия сделки", 409);
+  }
   const replaced = await replaceConditionalOrder(credentials, {
     symbol: trade.symbol,
     exitSide,

@@ -106,9 +106,8 @@ type DayAggregate = { sumR: number; trades: number; outcomes: { closedAtMs: numb
  * Сделки по торговым дням: сумма R для календаря и исходы для правил-серий.
  *
  * Исход для СЕРИЙ (#20/#21) считается без отметки «как закрылась бы» — ровно так же, как
- * его видит риск-движок (risk/service.ts → outcomeOfTrade). Сумма R, наоборот, считается
- * по полным правилам статистики, с отметкой и столбцом R из админки: в календаре день
- * должен сходиться с карточками сделок этого дня.
+ * его видит риск-движок (risk/service.ts → outcomeOfTrade). Интуитивное закрытие сохраняет
+ * факт сделки, но даёт 0R в календаре даже с отметкой «как закрылась бы».
  */
 function aggregateByTradingDay(
   trades: CalendarTradeInput[],
@@ -125,8 +124,10 @@ function aggregateByTradingDay(
     const bucket = byDay.get(dayKey) ?? { sumR: 0, trades: 0, outcomes: [] };
 
     if (!trade.statsExcluded) {
-      const statsOutcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
-      bucket.sumR += resolveStatsResultR(trade, statsOutcome) ?? 0;
+      if (trade.closeReason !== "manual" && trade.closeReason !== "external") {
+        const statsOutcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
+        bucket.sumR += resolveStatsResultR(trade, statsOutcome) ?? 0;
+      }
       bucket.trades += 1;
     }
     bucket.outcomes.push({
@@ -191,8 +192,6 @@ export function buildTradingCalendar(input: {
       dayKey,
       day,
       weekday: weekdayOfDayKey(dayKey) ?? 0,
-      // Округление шагом 0.5 — то же, что у карточек сделок: сумма дня в календаре
-      // складывается из тех же чисел, что подписаны в истории.
       // День, где все сделки исключены из статистики, — без суммы, как день без сделок.
       r: bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null,
       trades: bucket?.trades ?? 0,

@@ -67,13 +67,27 @@ test("календарь: ночная сделка принадлежит вч�
   assert.equal(dayOf(days, 2)?.r, null);
 });
 
-test("календарь: отметка «как закрылась бы» входит в R дня", () => {
-  // Интуитивная сделка (+0.44R руками) с отметкой «по тейку» считается ровно +1R —
-  // как и в карточке сделки, см. history/outcome.ts.
+test("13 декабря: интуитивные закрытия сохраняют день с 0R независимо от отметки", () => {
+  const day = "2026-12-13";
+  for (const closeReason of ["manual", "external"]) {
+    for (const intuitiveOutcome of [null, "tp", "sl"]) {
+      const row = trade({ day, closeReason, resultR: 0.5, intuitiveOutcome });
+      const result = dayOf(calendar([row]), 13);
+      assert.equal(result?.r, 0);
+      assert.equal(result?.trades, 1);
+      assert.equal(result?.dayOff, false);
+    }
+  }
+});
+
+test("календарь: в смешанном дне учитывается только обычная сделка", () => {
+  const day = "2026-12-13";
   const days = calendar([
-    trade({ day: "2026-12-01", closeReason: "manual", resultR: 0.44, intuitiveOutcome: "tp" }),
+    trade({ day, closeReason: "external", resultR: -0.5 }),
+    trade({ day, resultR: 2 }),
   ]);
-  assert.equal(dayOf(days, 1)?.r, 1);
+  assert.equal(dayOf(days, 13)?.r, 2);
+  assert.equal(dayOf(days, 13)?.trades, 2);
 });
 
 test("календарь: пятницы снова выходные с 18 декабря, 11 декабря остаётся рабочим", () => {
