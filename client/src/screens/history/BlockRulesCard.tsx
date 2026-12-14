@@ -34,12 +34,18 @@ const dayOff = scenario("day", "Весь день", "выходной, сдел�
 const firstStop = scenario("sl", "Первый стоп", "час паузы", false);
 const secondStop = scenario("sl", "Второй стоп");
 
+const regularRows = [
+  scenario("tp", "Тейк любого R", "торгуем дальше", false),
+  firstStop,
+  secondStop,
+];
+
 const week = [
   { day: "Понедельник", rows: [take, stop, scenario("day", "Вне плана")],
-    hint: "Вне плана — первая сделка закрыта вручную, мимо тейка и стопа." },
+    hint: "Вне плана — сделка закрыта вручную, мимо тейка и стопа." },
   { day: "Вторник", rows: [dayOff] },
-  { day: "Среда", rows: [firstFullTake, otherTake, firstStop, secondStop] },
-  { day: "Четверг", rows: [scenario("tp", "Тейк любого R", "торгуем дальше", false), firstStop, secondStop],
+  { day: "Среда", rows: regularRows },
+  { day: "Четверг", rows: regularRows,
     hint: "На четверг выходной за серию не назначается. Сама серия может закрыть текущий день." },
   { day: "Пятница", rows: [dayOff] },
   { day: "Суббота", rows: [firstFullTake, otherTake, stop] },
