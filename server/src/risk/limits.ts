@@ -89,11 +89,13 @@ export type DailyLimitCounters = {
   sumR: number;
   slCount: number;
   tpCount: number;
+  /** По времени закрытия, только за текущий торговый день. */
+  outcomes: readonly TradeOutcome[];
 };
 
 /**
  * Сколько сделок за день, закрытых по стопу, блокируют торговлю до следующего дня —
- * независимо от суммы R и от того, шли эти сделки подряд или нет.
+ * в среду и четверг нужны два последовательных стопа.
  */
 export const DAILY_STOP_LOSS_LIMIT = 2;
 
@@ -415,10 +417,17 @@ export function evaluateDailyLimitBlocks(
       until,
     });
   }
-  if (counters.slCount >= effectiveStopLimit) {
+  const weekday = dayKey ? weekdayOfDayKey(dayKey) : null;
+  const consecutiveOnly = weekday === 3 || weekday === 4;
+  const stopLimitReached = consecutiveOnly
+    ? counters.outcomes.at(-2) === "sl" && counters.outcomes.at(-1) === "sl"
+    : counters.slCount >= effectiveStopLimit;
+  if (stopLimitReached) {
     blocks.push({
       type: "daily_stop_losses",
-      reason: dailyStopLossesReason(counters.slCount, weekdayLabel),
+      reason: consecutiveOnly
+        ? "Два стопа подряд — на сегодня всё"
+        : dailyStopLossesReason(counters.slCount, weekdayLabel),
       until,
     });
   }
@@ -430,7 +439,7 @@ export function evaluateDailyLimitBlocks(
       until,
     });
   }
-  if (counters.slCount >= 1 && counters.tpCount >= 1) {
+  if (!consecutiveOnly && counters.slCount >= 1 && counters.tpCount >= 1) {
     blocks.push({
       type: "daily_mixed_outcomes",
       reason: "Тейк и стоп за день — хватит",

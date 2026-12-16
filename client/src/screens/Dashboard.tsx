@@ -6,7 +6,7 @@ import { AssetTabs } from "../components/AssetTabs";
 import { TradeForm } from "./dashboard/TradeForm";
 import { ActiveTradeCard } from "./dashboard/ActiveTradeCard";
 import { ExternalPositionsPanel } from "./dashboard/ExternalPositionsPanel";
-import { BlockedPanel } from "./dashboard/BlockedPanel";
+import { BlockedPanel, LockCountdown, pickEffectiveLock } from "./dashboard/BlockedPanel";
 import { DayNotices } from "./dashboard/DayNotices";
 import { AssetSlBlockedPanel } from "./dashboard/AssetSlBlockedPanel";
 import { LevelIndicator } from "./dashboard/LevelIndicator";
@@ -139,7 +139,13 @@ export function Dashboard() {
   // показывается либо плашка блокировки, либо (стоп по активу +) выбор актива и форма.
   const showEntryArea = !data.activeTrade && !hasExternalPositions && pendingWithdrawals.length === 0;
 
+  const effective = showEntryArea ? pickEffectiveLock(data.risk.activeLocks) : null;
   const dayClosed = showEntryArea && data.risk.activeLocks.some(lock => TRADE_DAY_LOCKS.has(lock.type));
+  const notices = dayClosed ? [] : data.notices ?? [];
+  const dayOff = data.risk.activeLocks.find(lock => lock.type === "weekday_day_off");
+  // Не теряем причину и срок более длинной блокировки или таймер при отсутствии уведомления.
+  const inlineTimer = dayOff && notices.some(n => n.id === "day-off") &&
+    (!effective || Date.parse(effective.until) <= Date.parse(dayOff.until));
 
   return (
     <section className="flex flex-1 flex-col gap-6 pt-10">
@@ -154,7 +160,10 @@ export function Dashboard() {
       />
 
       {/* Условия сегодняшнего дня — над всем, что касается входа: их читают до решения. */}
-      {!dayClosed && <DayNotices notices={data.notices ?? []} />}
+      <DayNotices
+        notices={notices}
+        dayOffTimer={inlineTimer && <LockCountdown until={dayOff.until} onExpired={loadDashboard} />}
+      />
 
       {treeOpen && (
         <RiskTreeSheet
@@ -184,19 +193,13 @@ export function Dashboard() {
         <WithdrawalRequiredPanel pending={pendingWithdrawals} onResolved={loadDashboard} />
       )}
 
-      {showEntryArea && isBlocked && (
-        <BlockedPanel locks={data.risk.activeLocks} onExpired={loadDashboard} />
+      {effective && !inlineTimer && (
+        <BlockedPanel lock={effective} onExpired={loadDashboard} />
       )}
 
       {showEntryArea && !isBlocked && assetSlLocks.length > 0 && (
         <AssetSlBlockedPanel locks={assetSlLocks} onExpired={loadDashboard} />
       )}
-
-      {/* «Валерьянка» и «Гулять» (правило #25) — ВСЕГДА ниже всех карточек про блокировки
-          (просьба пользователя от 10.12.2026): условий дня, плашки блокировки, вывода
-          прибыли, стопа по активу, — и над выбором актива и формой. Нажатая кнопка
-          ставит блокировку, и её плашка встаёт сверху, над кнопками. */}
-      <SelfDayOffButtons onLocked={loadDashboard} />
 
       {showEntryArea && !isBlocked && (
         <>
@@ -238,6 +241,8 @@ export function Dashboard() {
           {selectedSymbol && <ProtectDepositButton onPaused={loadDashboard} />}
         </>
       )}
+
+      <SelfDayOffButtons onLocked={loadDashboard} />
     </section>
   );
 }

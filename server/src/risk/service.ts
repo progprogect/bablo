@@ -486,10 +486,11 @@ function buildManagedBlocks(input: {
   slSymbols: string[];
   settings: RiskSettingsLike;
 }): Block[] {
-  // Ключ дня нужен правилу #16 (ПН/ПТ — один стоп): лимит считается от дня недели самого
+  // Лимит считается от дня недели самого
   // ТОРГОВОГО дня, а не календарного — ночь до 07:00 ещё относится к вчерашнему.
   const dayKey = getTradingDayKey(input.now, input.settings.resetHour, input.settings.tzOffsetMinutes);
-  const blocks: Block[] = evaluateDailyLimitBlocks(input.now, input.counters, input.settings, dayKey);
+  const outcomes = input.historyDays.find(day => day.dayKey === dayKey)?.outcomes ?? [];
+  const blocks = evaluateDailyLimitBlocks(input.now, { ...input.counters, outcomes }, input.settings, dayKey);
   // Выходные после серий (правила #20 и #21, risk/streakDaysOff.ts): день закрыт и
   // следующий тоже. Чистый пересчёт из истории при каждой сборке, без хранимого состояния.
   const takeStreakBlock = buildStreakDayOffBlock(

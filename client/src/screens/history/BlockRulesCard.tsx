@@ -31,13 +31,11 @@ const take = scenario("tp", "Тейк любого R");
 const firstFullTake = scenario("tp", "Тейк 2R первым");
 const otherTake = scenario("tp", "Другой тейк", "торгуем дальше", false);
 const dayOff = scenario("day", "Весь день", "выходной, сделок нет");
-const firstStop = scenario("sl", "Первый стоп", "час паузы", false);
-const secondStop = scenario("sl", "Второй стоп");
 
 const regularRows = [
   scenario("tp", "Тейк любого R", "торгуем дальше", false),
-  firstStop,
-  secondStop,
+  scenario("sl", "Один стоп", "час паузы", false),
+  scenario("sl", "Два стопа подряд"),
 ];
 
 const week = [
@@ -125,8 +123,8 @@ export function BlockRulesCard() {
       <div>
         <h2 className="text-sm font-medium text-ink">Когда блокируется торговля</h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Замок — новых сделок до конца дня нет. Безубыток не считается.
-          Тейк и стоп за день в любом порядке закрывают торговлю. Правила серий действуют во все дни.
+          Замок — новых сделок до конца дня нет. В среду и четверг тейк и стоп в любом порядке
+          не закрывают день. Дневной лимит убытка и правила серий сохраняются.
         </p>
       </div>
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RiskLock } from "../../api/types";
 
-function pickEffectiveLock(locks: RiskLock[]): RiskLock | null {
+export function pickEffectiveLock(locks: RiskLock[]): RiskLock | null {
   if (locks.length === 0) return null;
   return locks.reduce((longest, current) =>
     new Date(current.until) > new Date(longest.until) ? current : longest,
@@ -18,30 +18,29 @@ function formatRemaining(ms: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
 }
 
-export function BlockedPanel({ locks, onExpired }: { locks: RiskLock[]; onExpired: () => void }) {
-  const effective = pickEffectiveLock(locks);
+export function LockCountdown({ until, onExpired }: { until: string; onExpired: () => void }) {
+  const end = Date.parse(until);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!effective) return;
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, [effective]);
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
-    if (effective && new Date(effective.until).getTime() <= now) {
-      onExpired();
-    }
-  }, [effective, now, onExpired]);
-
-  if (!effective) return null;
-
-  const remainingMs = new Date(effective.until).getTime() - now;
+    if (end <= now) onExpired();
+  }, [end, now, onExpired]);
 
   return (
+    <span className="text-2xl font-semibold tabular-nums text-amber-700">{formatRemaining(end - now)}</span>
+  );
+}
+
+export function BlockedPanel({ lock, onExpired }: { lock: RiskLock; onExpired: () => void }) {
+  return (
     <div className="mx-4 flex flex-col items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
-      <p className="text-sm text-amber-700">{effective.reason}</p>
-      <p className="text-2xl font-semibold tabular-nums text-amber-700">{formatRemaining(remainingMs)}</p>
+      <p className="text-sm text-amber-700">{lock.reason}</p>
+      <LockCountdown until={lock.until} onExpired={onExpired} />
     </div>
   );
 }

@@ -26,6 +26,7 @@ function counters(partial: Partial<DailyLimitCounters> = {}): DailyLimitCounters
     sumR: 0,
     slCount: 0,
     tpCount: 0,
+    outcomes: [],
     ...partial,
   };
 }
@@ -888,3 +889,24 @@ test("ВС: один стоп или тейк любого размера зак
   assert.deepEqual(evaluateDailyLimitBlocks(now, counters({ sumR: 0 }), CONFIG, day), []);
   assert.equal(evaluateFirstStopClosesDayBlock(now, { outcome: "sl" }, CONFIG, day), null);
 });
+
+for (const dayKey of ["2026-12-16", "2026-12-17", "2026-12-23", "2026-12-24"]) {
+  test(dayKey + ": только два последовательных стопа, дневной лимит R независим", () => {
+    const now = new Date(dayKey + "T12:00:00Z");
+    function blocks(outcomes: DailyLimitCounters["outcomes"], sumR = 0) {
+      return evaluateDailyLimitBlocks(now, {
+        sumR, outcomes,
+        slCount: outcomes.filter(o => o === "sl").length,
+        tpCount: outcomes.filter(o => o === "tp").length,
+      }, CONFIG, dayKey).map(b => b.type);
+    }
+    assert.deepEqual(blocks(["sl", "tp"]), []);
+    assert.deepEqual(blocks(["tp", "sl"]), []);
+    assert.deepEqual(blocks(["sl", "tp", "sl"]), []);
+    assert.deepEqual(blocks(["sl", "be", "sl"]), []);
+    assert.deepEqual(blocks(["sl", "other", "sl"]), []);
+    assert.deepEqual(blocks(["sl", "sl"]), ["daily_stop_losses"]);
+    assert.deepEqual(blocks(["tp", "sl", "sl"]), ["daily_stop_losses"]);
+    assert.deepEqual(blocks(["sl", "tp", "sl"], -2), ["daily_loss"]);
+  });
+}

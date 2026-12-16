@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DayNotice } from "../../api/types";
 
 /**
@@ -39,7 +40,7 @@ const TONES: Record<DayNotice["tone"], { card: string; icon: string; title: stri
   },
 };
 
-export function DayNotices({ notices }: { notices: DayNotice[] }) {
+export function DayNotices({ notices, dayOffTimer }: { notices: DayNotice[]; dayOffTimer?: ReactNode }) {
   if (notices.length === 0) return null;
 
   return (
@@ -60,6 +61,7 @@ export function DayNotices({ notices }: { notices: DayNotice[] }) {
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className={`text-sm font-medium ${tone.title}`}>{notice.title}</span>
               <span className={`text-[11px] leading-tight ${tone.detail}`}>{notice.detail}</span>
+              {notice.id === "day-off" && dayOffTimer}
             </span>
           </div>
         );
