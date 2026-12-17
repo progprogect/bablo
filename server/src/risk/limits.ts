@@ -142,24 +142,34 @@ export function dayOffWeekdayName(dayKey: string): string | null {
   return match?.name ?? null;
 }
 
-/**
- * Блокировка «сегодня выходной» до сброса дня, или null — день рабочий. Не зависит ни от
- * сделок, ни от счётчиков, поэтому считается на лету рядом с ручными блокировками, а не
- * через пересборку risk_locks.
- */
+// Правило #28. Считаем от ключа торгового дня, включая границы месяца и года.
+export function sundayCheckDays(dayKey: string): string[] {
+  if (dayKey < "2026-12-20" || weekdayOfDayKey(dayKey) !== 0) return [];
+  const sunday = Date.parse(dayKey + "T00:00:00Z");
+  return [4, 3].map(offset => new Date(sunday - offset * 86_400_000).toISOString().slice(0, 10));
+}
+
+export function isSundayOff(dayKey: string, losingDays: ReadonlySet<string>): boolean {
+  return sundayCheckDays(dayKey).some(key => losingDays.has(key));
+}
+
+export const SUNDAY_OFF_DETAIL = "Среда или четверг этой недели закрылись в минус. Сегодня отдыхаем.";
+
 export function buildDayOffBlock(
   now: Date,
   dayKey: string,
   config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+  losingDays: ReadonlySet<string> = new Set(),
 ): Block | null {
-  const name = dayOffWeekdayName(dayKey);
+  const sundayOff = isSundayOff(dayKey, losingDays);
+  const name = sundayOff ? "Воскресенье" : dayOffWeekdayName(dayKey);
   if (name === null) return null;
   return {
     type: "weekday_day_off",
     // Тон подбадривающий намеренно (просьба пользователя от 06.11.2026): выходной — это
     // не наказание и не сорванный день, а возможность отдохнуть, и плашка не должна
     // читаться как запрет. Без названия дня недели в хвосте: день может быть любой.
-    reason: `${name} — выходной. Сегодня можно отдохнуть`,
+    reason: sundayOff ? `Воскресенье — выходной. ${SUNDAY_OFF_DETAIL}` : `${name} — выходной. Сегодня можно отдохнуть`,
     until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
   };
 }

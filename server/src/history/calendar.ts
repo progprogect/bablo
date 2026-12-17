@@ -1,4 +1,4 @@
-import { dayOffWeekdayName, weekdayOfDayKey } from "../risk/limits.js";
+import { dayOffWeekdayName, isSundayOff, sundayCheckDays, weekdayOfDayKey } from "../risk/limits.js";
 import { computeStreakDayOffKeys, type OutcomeDay } from "../risk/streakDaysOff.js";
 import { getTradingDayKey } from "../risk/tradingDay.js";
 import {
@@ -169,6 +169,11 @@ function isDayOff(dayKey: string, traded: boolean, streakDayOffs: Set<string>): 
   return dayOffWeekdayName(dayKey) !== null;
 }
 
+export function calendarCheckDays(year: number, month: number): string[] {
+  return Array.from({ length: daysInMonth(year, month) }, (_, i) =>
+    sundayCheckDays(toDayKey(year, month, i + 1))).flat();
+}
+
 /**
  * Календарь одного месяца: по дню на каждое число, по возрастанию. История сделок нужна
  * ВСЯ, а не только за месяц: серии #20/#21 идут сквозь дни, и выходной в первых числах
@@ -182,6 +187,7 @@ export function buildTradingCalendar(input: {
   trades: CalendarTradeInput[];
   /** Ключ сегодняшнего ТОРГОВОГО дня: по нему отделяются будущие дни. */
   todayKey: string;
+  losingDays?: ReadonlySet<string>;
   settings: { resetHour: number; tzOffsetMinutes: number };
 }): CalendarDay[] {
   const byDay = aggregateByTradingDay(input.trades, input.settings);
@@ -198,7 +204,8 @@ export function buildTradingCalendar(input: {
       // День, где все сделки исключены из статистики, — без суммы, как день без сделок.
       r: bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null,
       trades: bucket?.trades ?? 0,
-      dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs),
+      dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs) ||
+        (!bucket && !!input.losingDays && isSundayOff(dayKey, input.losingDays)),
       future: dayKey > input.todayKey,
     });
   }

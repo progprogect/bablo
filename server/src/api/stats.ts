@@ -1,3 +1,4 @@
+import { listLosingDays } from "../db/repositories/dailyStats.js";
 import type { FastifyInstance } from "fastify";
 import { listEquityAdjustments } from "../db/repositories/equityAdjustments.js";
 import { listEquitySnapshots } from "../db/repositories/equitySnapshots.js";
@@ -14,7 +15,7 @@ import {
 } from "../history/monthlyStats.js";
 import { listLevelWithdrawals } from "../db/repositories/levelWithdrawals.js";
 import { listHourBaseline } from "../db/repositories/hourBaseline.js";
-import { buildTradingCalendar, toCalendarTradeInput } from "../history/calendar.js";
+import { buildTradingCalendar, calendarCheckDays, toCalendarTradeInput } from "../history/calendar.js";
 import { getLocalDateKey, getTradingDayKey } from "../risk/tradingDay.js";
 import { listCurrentlyBlockedHours } from "../risk/manualBlocksService.js";
 import { requireAuth } from "./plugins/auth-guard.js";
@@ -120,6 +121,7 @@ export async function registerStatsRoutes(app: FastifyInstance): Promise<void> {
           year,
           month,
           trades: rows.map(toCalendarTradeInput),
+          losingDays: await listLosingDays(calendarCheckDays(year, month), todayKey),
           todayKey,
           settings: riskSettings,
         }),

@@ -1,4 +1,4 @@
-import { dayOffWeekdayName, weekdayLimitRule } from "./limits.js";
+import { dayOffWeekdayName, SUNDAY_OFF_DETAIL, weekdayLimitRule } from "./limits.js";
 import { getTradingDayKey } from "./tradingDay.js";
 
 /**
@@ -157,4 +157,14 @@ export function buildDayNotices(input: DayNoticesInput): DayNotice[] {
   }
 
   return notices;
+}
+
+/** Условный выходной учитывает и решение риск-движка, и отмену в админке. */
+export function applyDayOffNotice(notices: DayNotice[], hasDayOff: boolean): DayNotice[] {
+  if (!hasDayOff) return notices.filter(notice => notice.id !== "day-off");
+  if (notices.some(notice => notice.id === "day-off")) return notices;
+  return [
+    { id: "day-off", tone: "warn", title: "Воскресенье — выходной", detail: SUNDAY_OFF_DETAIL },
+    ...notices.filter(notice => notice.id !== "weekday"),
+  ];
 }

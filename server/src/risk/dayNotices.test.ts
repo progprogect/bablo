@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDayNotices, type HourBlockForNotice } from "./dayNotices.js";
+import { applyDayOffNotice, buildDayNotices, type HourBlockForNotice } from "./dayNotices.js";
 
 /** Таймзона и час сброса риск-плана по умолчанию — МСК (UTC+3), 07:00. */
 const TZ = 180;
@@ -175,4 +175,11 @@ test("порядок: день недели первым, часы — по во
 
 test("окна блокировки уведомлений не дают — только часы", () => {
   assert.deepEqual(ids(atLocal(7, 12)), []);
+});
+
+test("воскресный выходной заменяет обычное предупреждение, отмена возвращает его", () => {
+  const sunday = decemberNotices(atDecember(20, 12));
+  assert.deepEqual(applyDayOffNotice(sunday, true).map(n => n.id), ["day-off"]);
+  assert.deepEqual(applyDayOffNotice(sunday, false).map(n => n.id), ["weekday"]);
+  assert.deepEqual(applyDayOffNotice(decemberNotices(atDecember(18, 12)), false), []);
 });

@@ -1,3 +1,4 @@
+import { applyDayOffNotice } from "../risk/dayNotices.js";
 import type { FastifyInstance } from "fastify";
 import { BingXApiError, getBalance } from "../bingx/client.js";
 import { listActiveAssets } from "../db/repositories/assets.js";
@@ -47,8 +48,9 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       getRiskSnapshot(),
       listDayNotices(),
     ]);
-    const notices = dayNotices.filter(notice => notice.id !== "day-off" ||
-      risk.activeLocks.some(lock => lock.type === "weekday_day_off"));
+    const notices = applyDayOffNotice(
+      dayNotices, risk.activeLocks.some(lock => lock.type === "weekday_day_off"),
+    );
     const externalPositions = await getExternalPositions(activeTrade?.symbol);
 
     // Позиции на бирже нет, а сделка в БД активна — ACCOUNT_UPDATE о закрытии потерян

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, lt } from "drizzle-orm";
 import { getDb } from "../client.js";
 import { dailyStats } from "../schema.js";
 import { isStrongTakeProfit } from "../../risk/limits.js";
@@ -118,4 +118,13 @@ export async function replaceDailyStats(
     .returning();
   if (!updated) throw new Error("Не удалось обновить daily_stats");
   return updated;
+}
+
+/** Только завершённые дни риск-плана. Отображаемое округление календаря не влияет на лимит. */
+export async function listLosingDays(keys: string[], todayKey: string): Promise<Set<string>> {
+  const closed = keys.filter(key => key < todayKey);
+  if (!closed.length) return new Set();
+  const rows = await getDb().select({ date: dailyStats.date }).from(dailyStats)
+    .where(and(inArray(dailyStats.date, closed), lt(dailyStats.sumR, "0")));
+  return new Set(rows.map(row => row.date));
 }

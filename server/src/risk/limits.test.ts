@@ -926,3 +926,19 @@ test("четверг: тейк 2R/3R первой сделкой и стоп в�
     assert.equal(check([first, stop]), null);
   }
 });
+
+test("ВС: достаточно убыточной среды или четверга этой недели, сброс в 07:00 понедельника", () => {
+  const sunday = "2026-12-20";
+  const now = new Date("2026-12-21T03:59:59Z");
+  const wed = "2026-12-16", thu = "2026-12-17";
+  for (const days of [[wed], [thu], [wed, thu]]) {
+    const block = buildDayOffBlock(now, sunday, CONFIG, new Set(days));
+    assert.equal(block?.type, "weekday_day_off");
+    assert.equal(block?.until.toISOString(), "2026-12-21T04:00:00.000Z");
+    assert.equal(buildDayOffBlock(now, "2026-12-21", CONFIG, new Set(days)), null);
+  }
+  for (const days of [[], ["2026-12-09", "2026-12-10"], ["2026-12-19"]]) {
+    assert.equal(buildDayOffBlock(now, sunday, CONFIG, new Set(days)), null);
+  }
+  assert.equal(buildDayOffBlock(now, "2026-12-13", CONFIG, new Set(["2026-12-09"])), null);
+});

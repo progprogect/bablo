@@ -55,7 +55,11 @@ const week: { day: string; rows: Scenario[]; hint?: string }[] = [
     hint: "Тейк 2R или 3R и затем стоп закрывают день только в первых двух сделках. На четверг выходной за серию не назначается." },
   { day: "Пятница", rows: [dayOff] },
   { day: "Суббота", rows: [firstFullTake, otherTake, stop] },
-  { day: "Воскресенье", rows: [take, stop] },
+  {
+    day: "Воскресенье",
+    rows: [scenario("day", "Среда или четверг в минусе", "выходной"), take, stop],
+    hint: "Если хотя бы один из этих дней недели завершился в минусе, в воскресенье отдыхаем. Иначе первый тейк или стоп закрывает день.",
+  },
 ];
 
 const CHIP_STYLES: Record<Outcome, string> = {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTradingCalendar, daysInMonth, type CalendarTradeInput } from "./calendar.js";
+import { calendarCheckDays, buildTradingCalendar, daysInMonth, type CalendarTradeInput } from "./calendar.js";
 
 const SETTINGS = { resetHour: 7, tzOffsetMinutes: 180 };
 
@@ -205,4 +205,14 @@ test("календарь: сделка «не учитывается» — вн�
   ]);
   assert.equal(dayOf(streak, 9)?.dayOff, true);
   assert.equal(dayOf(streak, 8)?.r, null);
+});
+
+test("ВС на границе года учитывает среду и четверг декабря только своей недели", () => {
+  assert.deepEqual(calendarCheckDays(2027, 1).slice(0, 2), ["2026-12-30", "2026-12-31"]);
+  const days = buildTradingCalendar({
+    year: 2027, month: 1, todayKey: "2027-01-01", settings: SETTINGS, trades: [],
+    losingDays: new Set(["2026-12-31"]),
+  });
+  assert.equal(dayOf(days, 3)?.dayOff, true);
+  assert.equal(dayOf(days, 10)?.dayOff, false);
 });
