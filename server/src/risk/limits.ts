@@ -230,19 +230,31 @@ export function isStrongTakeProfit(resultR: number): boolean {
 
 export type ClosedResult = { outcome: TradeOutcome; resultR: number; rrPreset: string | null };
 
-/** Только два соседних закрытия одного торгового четверга, без статистических отметок. */
+function isThursdayTake({ outcome, resultR, rrPreset }: ClosedResult): boolean {
+  return outcome === "tp" && [2, 3].some(target =>
+    (rrPreset === null || rrPreset === `1/${target}`) &&
+    resultR >= target - STRONG_TP_TOLERANCE && resultR <= target + STRONG_TP_TOLERANCE,
+  );
+}
+
+/** Закрытия текущего торгового дня по порядку, без статистических отметок. */
 export function evaluateThursdayTakes(
   now: Date, dayKey: string, results: readonly ClosedResult[], config: RiskLimitsConfig,
 ): Block | null {
   if (weekdayOfDayKey(dayKey) !== 4 || results.length < 2) return null;
-  const pair = results.slice(-2);
-  const qualifies = pair.every(({ outcome, resultR, rrPreset }) =>
-    outcome === "tp" && [2, 3].some(target =>
-      (rrPreset === null || rrPreset === `1/${target}`) &&
-      resultR >= target - STRONG_TP_TOLERANCE && resultR <= target + STRONG_TP_TOLERANCE,
-    ),
-  );
-  if (!qualifies) return null;
+  const previous = results.at(-2);
+  const last = results.at(-1);
+  if (!previous || !last || !isThursdayTake(previous)) return null;
+
+  // Только сделки №1 и №2. После явной отмены в админке не возвращаем старую пару.
+  if (results.length === 2 && last.outcome === "sl") {
+    return {
+      type: "daily_mixed_outcomes",
+      reason: "Первый тейк 2R или 3R, затем стоп — на сегодня всё",
+      until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
+    };
+  }
+  if (!isThursdayTake(last)) return null;
   return {
     type: "daily_take_profits",
     reason: "Два тейка подряд по 2R или 3R — на сегодня достаточно",

@@ -905,3 +905,24 @@ test("четверг: любая пара соседних тейков 2R и 3R
     assert.equal(evaluateThursdayTakes(now, "2026-12-17", [tp(2), middle, tp(3)], CONFIG), null);
   }
 });
+
+test("четверг: тейк 2R/3R первой сделкой и стоп второй закрывают день до 07:00", () => {
+  const now = new Date("2026-12-17T23:00:00Z");
+  const stop = { outcome: "sl", resultR: -1, rrPreset: "1/2" } as const;
+  const take = (r: number, actual = r) => ({ outcome: "tp" as const, resultR: actual, rrPreset: `1/${r}` });
+  const check = (results: Parameters<typeof evaluateThursdayTakes>[2]) =>
+    evaluateThursdayTakes(now, "2026-12-17", results, CONFIG);
+  for (const first of [take(2), take(3), take(2, 1.8), take(3, 2.8)]) {
+    const block = check([first, stop]);
+    assert.equal(block?.type, "daily_mixed_outcomes");
+    assert.equal(block?.until.toISOString(), "2026-12-18T04:00:00.000Z");
+    assert.equal(check([stop, first]), null);
+    assert.equal(check([take(1), first, stop]), null);
+    assert.equal(check([first, stop, take(1)]), null);
+    assert.equal(check([first, { ...stop, outcome: "be" }]), null);
+    assert.equal(evaluateThursdayTakes(now, "2026-12-16", [first, stop], CONFIG), null);
+  }
+  for (const first of [take(1), take(1.9), take(2, 1.79), take(4)]) {
+    assert.equal(check([first, stop]), null);
+  }
+});

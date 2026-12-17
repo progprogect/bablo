@@ -37,17 +37,22 @@ const stopRows = [
   scenario("sl", "Два стопа подряд"),
 ];
 
-const week = [
+const week: { day: string; rows: Scenario[]; hint?: string }[] = [
   { day: "Понедельник", rows: [take, stop, scenario("day", "Вне плана")],
     hint: "Вне плана — сделка закрыта вручную, мимо тейка и стопа." },
   { day: "Вторник", rows: [dayOff] },
   { day: "Среда", rows: [scenario("tp", "Тейк любого R", "торгуем дальше", false), ...stopRows] },
   { day: "Четверг", rows: [
+    {
+      chips: [{ outcome: "tp", label: "1-й: 2R/3R" }, { outcome: "sl", label: "2-й: стоп" }],
+      note: "стоп торговля",
+      blocked: true,
+    },
     scenario("tp", "Два тейка подряд 2R/3R"),
     otherTake,
     ...stopRows,
   ],
-    hint: "Оба тейка по 2R или 3R в любом порядке. На четверг выходной за серию не назначается." },
+    hint: "Тейк 2R или 3R и затем стоп закрывают день только в первых двух сделках. На четверг выходной за серию не назначается." },
   { day: "Пятница", rows: [dayOff] },
   { day: "Суббота", rows: [firstFullTake, otherTake, stop] },
   { day: "Воскресенье", rows: [take, stop] },
@@ -126,7 +131,7 @@ export function BlockRulesCard() {
       <div>
         <h2 className="text-sm font-medium text-ink">Когда блокируется торговля</h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Замок — новых сделок до конца дня нет. В среду и четверг тейк и стоп в любом порядке
+          Замок — новых сделок до конца дня нет. В среду тейк и стоп в любом порядке
           не закрывают день. Дневной лимит убытка и правила серий сохраняются.
         </p>
       </div>
