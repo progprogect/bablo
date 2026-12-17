@@ -1,5 +1,6 @@
 import { dayOffWeekdayName, isSundayOff, sundayCheckDays, weekdayOfDayKey } from "../risk/limits.js";
 import { computeStreakDayOffKeys, type OutcomeDay } from "../risk/streakDaysOff.js";
+import { parseRRRatio } from "../trades/math.js";
 import { getTradingDayKey } from "../risk/tradingDay.js";
 import {
   isIntuitiveMarkApplied,
@@ -108,7 +109,7 @@ type DayAggregate = { sumR: number; trades: number; outcomes: { closedAtMs: numb
  *
  * Исход для СЕРИЙ (#20/#21) считается без отметки «как закрылась бы» — ровно так же, как
  * его видит риск-движок (risk/service.ts → outcomeOfTrade). Интуитивное закрытие сохраняет
- * факт сделки, но даёт 0R в календаре даже с отметкой «как закрылась бы».
+ * факт сделки. Одна отметка «как закрылась бы» без явного R даёт 0R.
  */
 function aggregateByTradingDay(
   trades: CalendarTradeInput[],
@@ -128,7 +129,9 @@ function aggregateByTradingDay(
       const outcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
       // История распознаёт «почти 2R» и подтверждённые тейки даже при ручном закрытии.
       const manual = trade.closeReason === "manual" || trade.closeReason === "external";
-      if (!manual || (outcome === "tp" && !isIntuitiveMarkApplied(trade))) {
+      // Для тейка с отметкой явная корректировка R главнее обнуления (TIA, миграция 0028).
+      const correctedTake = outcome === "tp" && parseRRRatio(trade.statsRrPreset ?? "") !== null;
+      if (!manual || correctedTake || (outcome === "tp" && !isIntuitiveMarkApplied(trade))) {
         bucket.sumR += resolveStatsResultR(trade, outcome) ?? 0;
       }
       bucket.trades += 1;

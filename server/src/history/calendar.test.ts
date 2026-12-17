@@ -90,6 +90,21 @@ test("календарь: в смешанном дне учитывается т
   assert.equal(dayOf(days, 13)?.trades, 2);
 });
 
+test("9 декабря: явная корректировка тейка TIA из миграции 0028 даёт +2R", () => {
+  for (const closeReason of ["manual", "external"]) {
+    const tia = trade({ day: "2026-12-09", resultR: 1.89, closeReason, intuitiveOutcome: "tp" });
+    const night = { ...trade({ day: "2026-12-10", hourLocal: 5, resultR: 1 }), statsExcluded: true };
+    const corrected = { ...tia, statsRrPreset: "1/2" };
+    const day = dayOf(calendar([corrected, night]), 9);
+    assert.equal(day?.r, 2);
+    assert.equal(day?.trades, 1);
+    assert.equal(dayOf(calendar([{ ...corrected, statsExcluded: true }]), 9)?.r, null);
+    for (const statsRrPreset of [null, "none", "invalid"]) {
+      assert.equal(dayOf(calendar([{ ...tia, statsRrPreset }, night]), 9)?.r, 0);
+    }
+  }
+});
+
 test("9 декабря: почти 2R и исключённый ночной шорт дают +2R", () => {
   for (const closeReason of ["manual", "external"]) {
     const days = calendar([
