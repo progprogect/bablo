@@ -32,7 +32,7 @@ export type BlockType =
   | "daily_loss"
   | "daily_stop_losses"
   /**
-   * Лимит тейков дня исчерпан. С 25.10.2026 бывает только в ПН и ВС (правило #16):
+   * Лимит тейков дня исчерпан в ПН, ВС (#16) или ЧТ (#26):
    * в обычные дни тейки день не закрывают вовсе.
    */
   | "daily_take_profits"
@@ -128,17 +128,16 @@ const WEEKDAY_LIMITS: Record<number, WeekdayLimitRule> = {
 /** Сколько стопов — и там, где тейк тоже закрывает день, тейков — закрывают такой день. */
 export const WEEKDAY_SINGLE_LIMIT = 1;
 
-// Интервалы по торговым дням сохраняют календарь, включая рабочую пятницу 11.12.
+// Календарь учитывает начало действия каждого правила.
 const DAYS_OFF = [
   { weekday: 2, name: "Вторник", since: "2026-12-08" },
-  { weekday: 5, name: "Пятница", since: "2026-11-06", until: "2026-12-07" },
-  { weekday: 5, name: "Пятница", since: "2026-12-18" },
+  { weekday: 5, name: "Пятница", since: "2026-11-06" },
 ];
 
 export function dayOffWeekdayName(dayKey: string): string | null {
   const weekday = weekdayOfDayKey(dayKey);
   const match = DAYS_OFF.find(
-    (day) => day.weekday === weekday && dayKey >= day.since && (!day.until || dayKey < day.until),
+    (day) => day.weekday === weekday && dayKey >= day.since,
   );
   return match?.name ?? null;
 }
@@ -229,6 +228,28 @@ export function isStrongTakeProfit(resultR: number): boolean {
   return resultR >= STRONG_TP_MIN_R - STRONG_TP_TOLERANCE;
 }
 
+export type ClosedResult = { outcome: TradeOutcome; resultR: number; rrPreset: string | null };
+
+/** Только два соседних закрытия одного торгового четверга, без статистических отметок. */
+export function evaluateThursdayTakes(
+  now: Date, dayKey: string, results: readonly ClosedResult[], config: RiskLimitsConfig,
+): Block | null {
+  if (weekdayOfDayKey(dayKey) !== 4 || results.length < 2) return null;
+  const pair = results.slice(-2);
+  const qualifies = pair.every(({ outcome, resultR, rrPreset }) =>
+    outcome === "tp" && [2, 3].some(target =>
+      (rrPreset === null || rrPreset === `1/${target}`) &&
+      resultR >= target - STRONG_TP_TOLERANCE && resultR <= target + STRONG_TP_TOLERANCE,
+    ),
+  );
+  if (!qualifies) return null;
+  return {
+    type: "daily_take_profits",
+    reason: "Два тейка подряд по 2R или 3R — на сегодня достаточно",
+    until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
+  };
+}
+
 /**
  * Правило #24 (запрос пользователя от 07.12.2026): в дни «одного результата» (ПН и ВТ,
  * правило #16) первая закрытая сделка закрывает день, даже если она закрыта НЕ ПО ПЛАНУ —
@@ -299,14 +320,9 @@ export function evaluateFirstTradeStrongTpBlock(
  * - **Воскресенье** (запрос пользователя от 22.11.2026). Отсечка 23.11.2026: выкат
  *   пришёлся на само воскресенье, и без неё правило закрыло бы остаток того дня задним
  *   числом — по стопу, сделанному до его появления (так уже было с правилами #20/#21).
- * - **Пятница** (запрос пользователя от 07.12.2026, вместе с возвращением пятницы в
- *   торговлю — см. DAY_OFF_WEEKDAYS). Отсечки по дате ей не нужно: правило выкачено в
- *   понедельник, до ближайшей пятницы ещё четыре дня, а дневные блокировки считаются по
- *   счётчикам текущего дня и задним числом не срабатывают.
  */
 const FIRST_STOP_CLOSES_DAY: Record<number, { inDay: string; sinceDay: string }> = {
   0: { inDay: "в воскресенье", sinceDay: "2026-11-23" },
-  5: { inDay: "в пятницу", sinceDay: "2026-12-07" },
 };
 
 /**

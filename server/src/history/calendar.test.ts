@@ -90,12 +90,21 @@ test("календарь: в смешанном дне учитывается т
   assert.equal(dayOf(days, 13)?.trades, 2);
 });
 
-test("календарь: пятницы снова выходные с 18 декабря, 11 декабря остаётся рабочим", () => {
+test("9 декабря: почти 2R и исключённый ночной шорт дают +2R", () => {
+  for (const closeReason of ["manual", "external"]) {
+    const days = calendar([
+      trade({ day: "2026-12-09", resultR: 1.96, closeReason }),
+      { ...trade({ day: "2026-12-10", hourLocal: 5, resultR: 1 }), statsExcluded: true },
+    ]);
+    assert.equal(dayOf(days, 9)?.r, 2);
+    assert.equal(dayOf(days, 9)?.trades, 1);
+  }
+});
+
+test("календарь: все пятницы декабря выходные", () => {
   const days = calendar([]);
-  // 04.12.2026 и 11.12.2026 — пятницы. Выходной у пятницы длился 06.11–06.12.2026:
-  // 04.12 ещё серая, 11.12 — уже обычный торговый день (просьба от 07.12.2026).
   assert.equal(dayOf(days, 4)?.dayOff, true);
-  assert.equal(dayOf(days, 11)?.dayOff, false);
+  assert.equal(dayOf(days, 11)?.dayOff, true);
   assert.equal(dayOf(days, 18)?.dayOff, true);
   assert.equal(dayOf(days, 3)?.dayOff, false);
 

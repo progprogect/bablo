@@ -32,8 +32,7 @@ const firstFullTake = scenario("tp", "Тейк 2R первым");
 const otherTake = scenario("tp", "Другой тейк", "торгуем дальше", false);
 const dayOff = scenario("day", "Весь день", "выходной, сделок нет");
 
-const regularRows = [
-  scenario("tp", "Тейк любого R", "торгуем дальше", false),
+const stopRows = [
   scenario("sl", "Один стоп", "час паузы", false),
   scenario("sl", "Два стопа подряд"),
 ];
@@ -42,9 +41,13 @@ const week = [
   { day: "Понедельник", rows: [take, stop, scenario("day", "Вне плана")],
     hint: "Вне плана — сделка закрыта вручную, мимо тейка и стопа." },
   { day: "Вторник", rows: [dayOff] },
-  { day: "Среда", rows: regularRows },
-  { day: "Четверг", rows: regularRows,
-    hint: "На четверг выходной за серию не назначается. Сама серия может закрыть текущий день." },
+  { day: "Среда", rows: [scenario("tp", "Тейк любого R", "торгуем дальше", false), ...stopRows] },
+  { day: "Четверг", rows: [
+    scenario("tp", "Два тейка подряд 2R/3R"),
+    otherTake,
+    ...stopRows,
+  ],
+    hint: "Оба тейка по 2R или 3R в любом порядке. На четверг выходной за серию не назначается." },
   { day: "Пятница", rows: [dayOff] },
   { day: "Суббота", rows: [firstFullTake, otherTake, stop] },
   { day: "Воскресенье", rows: [take, stop] },

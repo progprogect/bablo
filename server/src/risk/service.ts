@@ -28,6 +28,8 @@ import {
   evaluateAssetSlBlocks,
   evaluateCooldownBlock,
   evaluateDailyLimitBlocks,
+  evaluateThursdayTakes,
+  type ClosedResult,
   evaluateFirstTradeStrongTpBlock,
   evaluateFirstStopClosesDayBlock,
   evaluateWeekdayOffPlanCloseBlock,
@@ -435,6 +437,8 @@ function firstTradeOfDay(
  */
 function toOutcomeDays(
   trades: {
+    id: number;
+    rrPreset: string | null;
     closedAt: Date | string | null;
     closeReason: string | null;
     entryPrice: string | null;
@@ -444,8 +448,8 @@ function toOutcomeDays(
     statsOutcome: string | null;
   }[],
   settings: { resetHour: number; tzOffsetMinutes: number },
-): OutcomeDay[] {
-  const byDay = new Map<string, { closedAtMs: number; outcome: TradeOutcome }[]>();
+): RiskDay[] {
+  const byDay = new Map<string, (ClosedResult & { closedAtMs: number; id: number })[]>();
   for (const trade of trades) {
     if (!trade.closedAt) continue;
     const closedAt = new Date(trade.closedAt);
@@ -453,16 +457,21 @@ function toOutcomeDays(
     if (!Number.isFinite(closedAtMs)) continue;
     const dayKey = getTradingDayKey(closedAt, settings.resetHour, settings.tzOffsetMinutes);
     const list = byDay.get(dayKey) ?? [];
-    list.push({ closedAtMs, outcome: outcomeOfTrade(trade) });
+    list.push({
+      closedAtMs, id: trade.id, outcome: outcomeOfTrade(trade),
+      resultR: Number(trade.resultR), rrPreset: trade.rrPreset,
+    });
     byDay.set(dayKey, list);
   }
   return [...byDay.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([dayKey, items]) => ({
-      dayKey,
-      outcomes: items.sort((a, b) => a.closedAtMs - b.closedAtMs).map((item) => item.outcome),
-    }));
+    .map(([dayKey, items]) => {
+      const results = items.sort((a, b) => a.closedAtMs - b.closedAtMs || a.id - b.id);
+      return { dayKey, results, outcomes: results.map(item => item.outcome) };
+    });
 }
+
+type RiskDay = OutcomeDay & { results: ClosedResult[] };
 
 type RiskSettingsLike = {
   cooldownMinutes: number;
@@ -480,7 +489,7 @@ function buildManagedBlocks(input: {
   /** Исход последней закрытой сделки — после тейка кулдауна нет (см. evaluateCooldownBlock). */
   lastTradeOutcome: TradeOutcome | null;
   /** Вся история закрытых сделок по дням (toOutcomeDays) — вход правил #20 и #21. */
-  historyDays: OutcomeDay[];
+  historyDays: RiskDay[];
   /** Первая закрытая сделка текущего дня — вход правил #22, #23 и #24; null — сделок ещё нет. */
   firstTradeToday: { outcome: TradeOutcome; resultR: number; offPlan: boolean } | null;
   slSymbols: string[];
@@ -489,8 +498,11 @@ function buildManagedBlocks(input: {
   // Лимит считается от дня недели самого
   // ТОРГОВОГО дня, а не календарного — ночь до 07:00 ещё относится к вчерашнему.
   const dayKey = getTradingDayKey(input.now, input.settings.resetHour, input.settings.tzOffsetMinutes);
-  const outcomes = input.historyDays.find(day => day.dayKey === dayKey)?.outcomes ?? [];
+  const today = input.historyDays.find(day => day.dayKey === dayKey);
+  const outcomes = today?.outcomes ?? [];
   const blocks = evaluateDailyLimitBlocks(input.now, { ...input.counters, outcomes }, input.settings, dayKey);
+  const thursday = evaluateThursdayTakes(input.now, dayKey, today?.results ?? [], input.settings);
+  if (thursday) blocks.push(thursday);
   // Выходные после серий (правила #20 и #21, risk/streakDaysOff.ts): день закрыт и
   // следующий тоже. Чистый пересчёт из истории при каждой сборке, без хранимого состояния.
   const takeStreakBlock = buildStreakDayOffBlock(

@@ -2,6 +2,7 @@ import { dayOffWeekdayName, weekdayOfDayKey } from "../risk/limits.js";
 import { computeStreakDayOffKeys, type OutcomeDay } from "../risk/streakDaysOff.js";
 import { getTradingDayKey } from "../risk/tradingDay.js";
 import {
+  isIntuitiveMarkApplied,
   resolveStatsResultR,
   resolveTradeOutcome,
   roundStatsR,
@@ -124,9 +125,11 @@ function aggregateByTradingDay(
     const bucket = byDay.get(dayKey) ?? { sumR: 0, trades: 0, outcomes: [] };
 
     if (!trade.statsExcluded) {
-      if (trade.closeReason !== "manual" && trade.closeReason !== "external") {
-        const statsOutcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
-        bucket.sumR += resolveStatsResultR(trade, statsOutcome) ?? 0;
+      const outcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
+      // История распознаёт «почти 2R» и подтверждённые тейки даже при ручном закрытии.
+      const manual = trade.closeReason === "manual" || trade.closeReason === "external";
+      if (!manual || (outcome === "tp" && !isIntuitiveMarkApplied(trade))) {
+        bucket.sumR += resolveStatsResultR(trade, outcome) ?? 0;
       }
       bucket.trades += 1;
     }
