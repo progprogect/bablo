@@ -67,6 +67,22 @@ test("календарь: ночная сделка принадлежит вч�
   assert.equal(dayOf(days, 2)?.r, null);
 });
 
+test("23 ноября 2026: подтверждённый итог +1R учитывается в ноябре один раз", () => {
+  const day = "2026-11-23";
+  const november = (trades: CalendarTradeInput[]) =>
+    buildTradingCalendar({ year: 2026, month: 11, todayKey: "2026-12-01", settings: SETTINGS, trades });
+  const marked = trade({ day, closeReason: "external", intuitiveOutcome: "tp", resultR: 0.44 });
+  for (const row of [marked, trade({ day, resultR: 1 })]) {
+    const days = november([row, trade({ day: "2026-11-22", resultR: -1 })]);
+    assert.equal(dayOf(days, 23)?.r, 1);
+    assert.equal(dayOf(days, 23)?.trades, 1);
+    assert.equal(dayOf(days, 22)?.r, -1);
+    assert.equal(days.reduce((sum, item) => sum + (item.r ?? 0), 0), 0);
+  }
+  assert.equal(dayOf(november([]), 23)?.r, null);
+  assert.equal(dayOf(november([{ ...marked, statsExcluded: true }]), 23)?.r, null);
+});
+
 test("13 декабря: интуитивные закрытия сохраняют день с 0R независимо от отметки", () => {
   const day = "2026-12-13";
   for (const closeReason of ["manual", "external"]) {

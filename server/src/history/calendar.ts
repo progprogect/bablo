@@ -200,12 +200,15 @@ export function buildTradingCalendar(input: {
   for (let day = 1; day <= daysInMonth(input.year, input.month); day += 1) {
     const dayKey = toDayKey(input.year, input.month, day);
     const bucket = byDay.get(dayKey);
+    // Пользователь подтвердил итог 23.11.2026 только для календаря.
+    // Подменяем сумму один раз, сохраняя пустые дни и исключения из статистики.
+    const total = bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null;
     days.push({
       dayKey,
       day,
       weekday: weekdayOfDayKey(dayKey) ?? 0,
       // День, где все сделки исключены из статистики, — без суммы, как день без сделок.
-      r: bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null,
+      r: dayKey === "2026-11-23" && total !== null ? 1 : total,
       trades: bucket?.trades ?? 0,
       dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs) ||
         (!bucket && !!input.losingDays && isSundayOff(dayKey, input.losingDays)),
