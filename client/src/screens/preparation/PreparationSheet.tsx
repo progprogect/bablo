@@ -121,7 +121,7 @@ function DocumentView({ doc, day, selectDay, close, reload }: {
             onClick={() => selectDay(n)}>{["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][i]}</button>)}
         </div>
         <h2 className="mb-4 text-2xl font-semibold">{days[day]}</h2>
-        {editing ? <fieldset disabled={busy} className="min-w-0">
+        {editing ? <fieldset inert={busy} disabled={busy} className="min-w-0">
           <EditBlocks key={day} blocks={draft.days[day]!} uploading={setBusy} fail={setError}
             change={list => change({ ...draft, days: draft.days.map((d, n) => n === day ? list : d) })} />
           <h2 className="mt-6 text-xl font-semibold">На каждый день</h2>

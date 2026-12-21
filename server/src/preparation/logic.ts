@@ -3,10 +3,25 @@ import { getNextResetAt, getTradingDayKey } from "../risk/tradingDay.js";
 
 const kinds = new Set<Block["kind"]>(["title", "subtitle", "text", "bullets", "numbers", "note", "divider", "image"]);
 
+const styles = new Set(["bold", "italic", "accent", "yellow", "green", "blue", "pink"]);
+
+function validSpans({ spans, text }: Block) {
+  if (spans === undefined) return true;
+  if (!Array.isArray(spans)) return false;
+  let end = 0;
+  for (const span of spans) {
+    if (!span || !Number.isInteger(span.from) || !Number.isInteger(span.to) ||
+        span.from < end || span.to <= span.from || span.to > text.length ||
+        !Array.isArray(span.styles) || !span.styles.every(style => styles.has(style))) return false;
+    end = span.to;
+  }
+  return true;
+}
+
 function validBlock(value: unknown): value is Block {
   if (!value || typeof value !== "object") return false;
   const b = value as Block;
-  return kinds.has(b.kind) && typeof b.text === "string" && !b.text.includes("\0") &&
+  return kinds.has(b.kind) && typeof b.text === "string" && !b.text.includes("\0") && validSpans(b) &&
     (b.kind === "image" ? typeof b.image === "string" && /^[a-f0-9-]{36}$/.test(b.image) : b.image === undefined);
 }
 

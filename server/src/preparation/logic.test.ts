@@ -59,3 +59,19 @@ test("Некорректный документ, чужой URL и неизве�
     assert.ok(!validGuide({ ...empty(), common: [b] }));
   }
 });
+
+test("Онбординг принимает жирный текст с фоном и прежнюю разметку без диапазонов", () => {
+  const guide = empty();
+  guide.common.push({ kind: "text", text: "**Эталон**" }, {
+    kind: "text", text: "Эталон сделки", spans: [{ from: 0, to: 6, styles: ["bold", "green"] }],
+  });
+  assert.ok(validGuide(guide));
+});
+
+test("Онбординг отклоняет неверные границы, пересечения и неизвестные стили", () => {
+  const mark = { from: 0, to: 2, styles: ["bold"] };
+  for (const spans of [null, [null], [{ ...mark, from: -1 }], [{ ...mark, to: 4 }],
+    [mark, mark], [{ ...mark, styles: ["unknown"] }]]) {
+    assert.equal(validGuide({ ...empty(), common: [{ kind: "text", text: "abc", spans }] }), false);
+  }
+});
