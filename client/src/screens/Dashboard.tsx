@@ -173,6 +173,16 @@ export function Dashboard() {
         onOpen={() => setTreeOpen(true)}
       />
 
+      <button
+        className={entryAvailable && preparation?.required
+          ? "mx-4 rounded-2xl bg-accent px-4 py-4 font-medium text-white"
+          : "-my-4 self-center rounded-xl px-4 py-3 text-sm font-medium text-accent"}
+        onClick={() => setPreparing(true)}
+      >
+        Онбординг
+      </button>
+      {preparing && <PreparationSheet close={() => { setPreparing(false); loadDashboard(); }} />}
+
       {/* Условия сегодняшнего дня — над всем, что касается входа: их читают до решения. */}
       <DayNotices
         notices={notices}
@@ -211,14 +221,8 @@ export function Dashboard() {
         <BlockedPanel lock={effective} onExpired={loadDashboard} />
       )}
 
-      {entryAvailable && !ready && (
-        <button className="mx-4 rounded-2xl bg-accent px-4 py-4 font-medium text-white"
-          onClick={() => preparation ? setPreparing(true) : loadDashboard()}>
-          {preparation ? "Начать подготовку" : "Повторить загрузку подготовки"}
-        </button>
-      )}
-      {preparing && !data.activeTrade && !hasExternalPositions && (
-        <PreparationSheet close={() => { setPreparing(false); loadDashboard(); }} />
+      {entryAvailable && !preparation && (
+        <button className="mx-4 py-3 text-accent" onClick={loadDashboard}>Повторить загрузку подготовки</button>
       )}
 
       {ready && assetSlLocks.length > 0 && (

@@ -7,15 +7,6 @@ const days = ["Воскресенье", "Понедельник", "Вторни�
 const primary = "w-full rounded-2xl bg-accent px-4 py-4 font-medium text-white disabled:opacity-50";
 const message = (e: unknown) => e instanceof Error ? e.message : "Не удалось загрузить подготовку";
 
-export function PreparationSettings() {
-  const [open, setOpen] = useState(false);
-  return <>
-    <button className="flex items-center justify-between rounded-2xl border border-line bg-card p-4 text-left font-medium text-ink shadow-sm"
-      onClick={() => setOpen(true)}>Подготовка к торговле <span className="text-xl text-muted">›</span></button>
-    {open && <PreparationSheet close={() => setOpen(false)} />}
-  </>;
-}
-
 export function PreparationSheet({ close }: { close: () => void }) {
   const [doc, setDoc] = useState<Preparation>();
   const [error, setError] = useState("");
@@ -27,7 +18,7 @@ export function PreparationSheet({ close }: { close: () => void }) {
       .catch(e => { if (alive) setError(message(e)); });
     return () => { alive = false; };
   }, [attempt]);
-  return <section role="dialog" aria-modal="true" aria-label="Подготовка к торговле"
+  return <section role="dialog" aria-modal="true" aria-label="Онбординг"
     className="fixed inset-0 z-50 flex flex-col bg-surface text-ink"
     style={{ paddingTop: "env(safe-area-inset-top)" }}>
     {doc ? <DocumentView doc={doc} close={close} reload={() => { setDoc(undefined); retry(n => n + 1); }} /> :
@@ -110,7 +101,7 @@ function DocumentView({ doc, close, reload }: { doc: Preparation; close: () => v
         <button className="font-medium" disabled={busy} onClick={() => finish("publish")}>Сохранить</button>
       </> : <>
         <button disabled={busy} onClick={close}>Закрыть</button>
-        <h1 className="font-medium text-ink">Подготовка</h1>
+        <h1 className="font-medium text-ink">Онбординг</h1>
         <button disabled={busy} onClick={() => setEditing(true)}>Изменить</button>
       </>}
     </div>
