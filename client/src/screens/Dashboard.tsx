@@ -1,3 +1,4 @@
+import { PreparationSheet } from "./preparation/PreparationSheet";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, getDashboard, getRiskSnapshot } from "../api/client";
 import { subscribeToEvents } from "../api/sse";
@@ -37,6 +38,7 @@ export function Dashboard() {
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [livePrices, setLivePrices] = useState<Record<string, number>>({});
+  const [preparing, setPreparing] = useState(false);
   const [treeOpen, setTreeOpen] = useState(false);
   const [justLeveledUp, setJustLeveledUp] = useState(false);
   const previousLevelRef = useRef<number | null>(null);
@@ -82,11 +84,19 @@ export function Dashboard() {
     };
   }, []);
 
+  const resetAt = data?.risk.preparation?.resetAt;
+  useEffect(() => {
+    if (!resetAt) return;
+    const timeout = window.setTimeout(loadDashboard, Math.max(1000, Date.parse(resetAt) - Date.now() + 200));
+    return () => clearTimeout(timeout);
+  }, [resetAt]);
+
   function loadDashboard() {
     const seq = ++loadSeqRef.current;
     getDashboard()
       .then((response) => {
         if (seq !== loadSeqRef.current) return;
+        setError(null);
         setData(response);
         setSelectedSymbol((current) => current ?? response.assets[0]?.symbol ?? null);
 
@@ -115,6 +125,7 @@ export function Dashboard() {
     return (
       <section className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
         <p className="text-sm text-red-600">{error}</p>
+        <button className="p-3 text-accent" onClick={loadDashboard}>Повторить</button>
       </section>
     );
   }
@@ -139,6 +150,9 @@ export function Dashboard() {
   // показывается либо плашка блокировки, либо (стоп по активу +) выбор актива и форма.
   const showEntryArea = !data.activeTrade && !hasExternalPositions && pendingWithdrawals.length === 0;
 
+  const preparation = data.risk.preparation;
+  const entryAvailable = showEntryArea && !isBlocked;
+  const ready = entryAvailable && preparation && !preparation.required && Date.parse(preparation.resetAt) > Date.now();
   const effective = showEntryArea ? pickEffectiveLock(data.risk.activeLocks) : null;
   const dayClosed = showEntryArea && data.risk.activeLocks.some(lock => TRADE_DAY_LOCKS.has(lock.type));
   const notices = dayClosed ? [] : data.notices ?? [];
@@ -197,11 +211,21 @@ export function Dashboard() {
         <BlockedPanel lock={effective} onExpired={loadDashboard} />
       )}
 
-      {showEntryArea && !isBlocked && assetSlLocks.length > 0 && (
+      {entryAvailable && !ready && (
+        <button className="mx-4 rounded-2xl bg-accent px-4 py-4 font-medium text-white"
+          onClick={() => preparation ? setPreparing(true) : loadDashboard()}>
+          {preparation ? "Начать подготовку" : "Повторить загрузку подготовки"}
+        </button>
+      )}
+      {preparing && !data.activeTrade && !hasExternalPositions && (
+        <PreparationSheet close={() => { setPreparing(false); loadDashboard(); }} />
+      )}
+
+      {ready && assetSlLocks.length > 0 && (
         <AssetSlBlockedPanel locks={assetSlLocks} onExpired={loadDashboard} />
       )}
 
-      {showEntryArea && !isBlocked && (
+      {ready && (
         <>
           <AssetTabs assets={data.assets} selected={selectedSymbol} onSelect={setSelectedSymbol} />
           {selectedSymbol && (

@@ -1,3 +1,5 @@
+import type { PreparationStatus } from "../../../shared/preparation.js";
+import { readPreparationStatus } from "../preparation/status.js";
 import { getPositions, type BingXCredentials } from "../bingx/client.js";
 import { ensureSeedRiskLevels, listRiskLevelDefs } from "../db/repositories/riskLevels.js";
 import { getOrCreateRiskState, updateRiskState } from "../db/repositories/riskState.js";
@@ -100,6 +102,7 @@ export type RiskLockView = {
 };
 
 export type RiskSnapshot = {
+  preparation: PreparationStatus | null;
   currentLevel: number;
   levelRiskUsd: number;
   accumulatedR: number;
@@ -165,7 +168,10 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
   const lastWasStop = last !== null && outcomeOfTrade(last) === "sl";
 
   const dayKey = getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes);
-  const dailySumR = await getDailySumR(dayKey);
+  // Ошибка чтения подготовки закрывает только новый вход. Управление позицией остаётся доступно.
+  const [dailySumR, preparation] = await Promise.all([
+    getDailySumR(dayKey), readPreparationStatus(settings, now).catch(() => null),
+  ]);
   const levelDef = getLevelDef(levels, stateRow.currentLevel);
 
   const globalLocks = locks.filter((l) => isGlobalBlock(l));
@@ -177,6 +183,7 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
     accumulatedR: Number(stateRow.accumulatedR),
     requiredR: levelDef?.requiredR ?? null,
     dailySumR,
+    preparation,
     hasActiveTrade: activeTrade !== null,
     activeLocks: globalLocks.map(toLockView),
     assetSlLocks: assetSlLocks.map(toLockView),
@@ -198,12 +205,13 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
  * Проверка BingX best-effort: если REST недоступен, не блокируем открытие только из-за
  * этого — остальные проверки (БД, локи) продолжают действовать как обычно.
  *
+ * Возвращает границу торгового дня, до которой действителен допуск к входу.
  * @param symbol — актив, который пользователь пытается открыть (нужен для правила #9).
  */
 export async function checkCanOpenTrade(
   credentials: BingXCredentials | null,
   symbol: string,
-): Promise<void> {
+): Promise<number> {
   const activeTrade = await getActiveTrade();
   if (activeTrade) {
     throw new RiskBlockedError("Уже есть активная сделка");
@@ -217,7 +225,8 @@ export async function checkCanOpenTrade(
     throw new RiskBlockedError(withdrawalReason);
   }
 
-  const { locks } = await resolveLocks();
+  const now = new Date();
+  const { locks, settings } = await resolveLocks(now);
   const effective = pickEffectiveBlock(locks);
   if (effective) {
     throw new RiskBlockedError(effective.reason, effective.until);
@@ -226,6 +235,11 @@ export async function checkCanOpenTrade(
   const assetLock = locks.find((l) => l.type === "asset_sl_today" && l.symbol === symbol);
   if (assetLock) {
     throw new RiskBlockedError(assetLock.reason, assetLock.until);
+  }
+
+  const preparation = await readPreparationStatus(settings, now);
+  if (preparation.required) {
+    throw new RiskBlockedError("Сначала пройди подготовку к торговле");
   }
 
   if (credentials) {
@@ -247,6 +261,7 @@ export async function checkCanOpenTrade(
       );
     }
   }
+  return Date.parse(preparation.resetAt);
 }
 
 /**

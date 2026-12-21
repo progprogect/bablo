@@ -225,6 +225,13 @@
       "when": 1797160000000,
       "tag": "0031_lock_exceptions",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797950000000,
+      "tag": "0032_preparation",
+      "breakpoints": true
     }
   ]
 }

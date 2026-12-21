@@ -1,3 +1,4 @@
+import { PreparationSettings } from "./preparation/PreparationSheet";
 import { useEffect, useState } from "react";
 import { ApiError, getStats, getTradeHistory } from "../api/client";
 import { formatSignedR } from "../lib/format";
@@ -126,6 +127,7 @@ export function History() {
 
       {tab === "settings" && (
         <div className="mx-4 flex flex-col gap-3">
+          <PreparationSettings />
           <TradingBlocksSection />
           <BlockRulesCard />
           {/* Плечо — рабочий параметр входа, его меняют по ходу торговли. Тот же

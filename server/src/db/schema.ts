@@ -1,3 +1,4 @@
+import type { Guide } from "../../../shared/preparation.js";
 import {
   boolean,
   date,
@@ -303,4 +304,19 @@ export const levelWithdrawals = pgTable("level_withdrawals", {
   externalId: text("external_id"),
   /** Ссылка на корректировку баланса: вывод уменьшает депозит, и месячные % это учитывают. */
   equityAdjustmentId: integer("equity_adjustment_id"),
+});
+
+export const preparation = pgTable("preparation", {
+  id: integer("id").primaryKey(),
+  guide: jsonb("guide").$type<Guide>().notNull(),
+  draft: jsonb("draft").$type<Guide>(),
+  version: integer("version").notNull().default(0),
+  revision: integer("revision").notNull().default(0),
+  checkedDay: text("checked_day"),
+});
+
+export const preparationImages = pgTable("preparation_images", {
+  id: text("id").primaryKey(),
+  jpeg: text("jpeg").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

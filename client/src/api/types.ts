@@ -119,6 +119,7 @@ export type RiskLock = {
 };
 
 export type RiskSnapshot = {
+  preparation: import("../../../shared/preparation").PreparationStatus | null;
   currentLevel: number;
   levelRiskUsd: number;
   accumulatedR: number;

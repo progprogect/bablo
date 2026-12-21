@@ -166,8 +166,9 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
   // Credentials нужны здесь же — проверка захватывает не только БД, но и реальные
   // позиции на BingX (см. checkCanOpenTrade), чтобы не открыть вторую позицию
   // параллельно с уже открытой вручную на бирже.
+  let entryValidUntil: number;
   try {
-    await checkCanOpenTrade(credentials, input.symbol);
+    entryValidUntil = await checkCanOpenTrade(credentials, input.symbol);
   } catch (error) {
     if (error instanceof RiskBlockedError) {
       throw new TradeError(error.message, 409);
@@ -239,6 +240,11 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
 
   const entrySide: OrderSide = input.side === "long" ? "BUY" : "SELL";
   const exitSide: OrderSide = input.side === "long" ? "SELL" : "BUY";
+
+  // Пока настраивали плечо и сверяли позицию, торговый день мог смениться.
+  if (Date.now() >= entryValidUntil) {
+    throw new TradeError("Начался новый торговый день. Проверь условия входа заново.", 409);
+  }
 
   let marketOrderId: string | number;
   try {
