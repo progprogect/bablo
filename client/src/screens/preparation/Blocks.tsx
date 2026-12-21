@@ -15,11 +15,11 @@ const formats = [["**", "Жирный"], ["_", "Курсив"], ["==", "Цвет
 
 // Храним текст, без пользовательского HTML.
 function formatted(s: string) {
-  return s.split(/(\*\*.+?\*\*|==.+?==|_[^_\n]+_)/g).map((part, i) => {
+  return s.split(/(\*\*[\s\S]+?\*\*|==[\s\S]+?==|_[^_]+_)/g).map((part, i) => {
     if (!(i % 2)) return part;
-    if (part.startsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith("==")) return <span key={i} className="text-accent">{part.slice(2, -2)}</span>;
-    return <em key={i}>{part.slice(1, -1)}</em>;
+    if (part.startsWith("**")) return <strong className="font-extrabold" key={i}>{formatted(part.slice(2, -2))}</strong>;
+    if (part.startsWith("==")) return <span key={i} className="text-accent">{formatted(part.slice(2, -2))}</span>;
+    return <em key={i}>{formatted(part.slice(1, -1))}</em>;
   });
 }
 
@@ -51,29 +51,51 @@ export function ReadBlock({ block, zoom, loaded }: {
 
 function Field({ block, update }: { block: Block; update: (text: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const selection = useRef<[number, number] | null>(null);
   const [active, setActive] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current!;
     el.style.height = "auto";
     el.style.height = el.scrollHeight + "px";
+    if (selection.current) {
+      el.focus();
+      el.setSelectionRange(...selection.current);
+      selection.current = null;
+    }
   }, [block.text, block.kind]);
+  const list = block.kind === "numbers" || block.kind === "bullets";
   function wrap(mark: string) {
     const el = ref.current!;
-    const start = el.selectionStart, end = el.selectionEnd;
+    let start = el.selectionStart, end = el.selectionEnd;
     const value = el.value;
-    update(value.slice(0, start) + mark + value.slice(start, end) + mark + value.slice(end));
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(start + mark.length, end + mark.length); });
+    // Без выделения оформляем весь непустой блок. В пустом оставляем курсор между маркерами.
+    if (start === end && value) {
+      start = 0;
+      end = value.length;
+    }
+    const selected = value.slice(start, end);
+    const lines = list ? selected.split("\n") : [selected];
+    const remove = lines.every(line => line.startsWith(mark) && line.endsWith(mark) && line.length >= 2 * mark.length);
+    const result = lines.map(line => remove ? line.slice(mark.length, -mark.length) :
+      line || !selected ? mark + line + mark : "").join("\n");
+    const cursor = start + mark.length;
+    selection.current = selected ? [start, start + result.length] : [cursor, cursor];
+    update(value.slice(0, start) + result + value.slice(end));
   }
-  const list = block.kind === "numbers" || block.kind === "bullets";
   const label = block.kind === "image" ? "Подпись" : labels[block.kind];
+  const preview = /\*\*|==|_[^_]+_/.test(block.text);
   return <div className="relative" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setActive(false); }}>
     <textarea ref={ref} value={block.text} rows={1} aria-label={label}
       placeholder={list ? label + " · каждый пункт с новой строки" : label}
       className={"block min-h-10 w-full resize-none appearance-none overflow-hidden rounded-xl border border-line bg-card px-3 py-2 outline-none focus:border-accent " +
         (block.kind === "image" ? "mt-2 text-base" : styles[block.kind])}
       onFocus={() => setActive(true)} onChange={e => update(e.target.value)} />
+    {preview && <div className="mt-2 whitespace-pre-wrap break-words border-l-2 border-accent/30 pl-3">
+      <span className="block text-xs text-muted">Предпросмотр</span>
+      {formatted(block.text)}
+    </div>}
     {active && <div className="absolute right-0 top-full z-10 flex h-10 items-center gap-1 bg-surface text-xs text-accent">
-      {formats.map(([mark, name]) => <button key={mark} type="button" className="rounded-lg bg-accent/10 px-2 py-2"
+      {formats.map(([mark, name]) => <button key={mark} type="button" className={"rounded-lg bg-accent/10 px-2 py-2 " + (mark === "**" ? "font-bold" : mark === "_" ? "italic" : "")}
         onPointerDown={e => e.preventDefault()} onClick={() => wrap(mark)}>{name}</button>)}
     </div>}
   </div>;

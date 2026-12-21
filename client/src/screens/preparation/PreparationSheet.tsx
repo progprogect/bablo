@@ -8,6 +8,7 @@ const primary = "w-full rounded-2xl bg-accent px-4 py-4 font-medium text-white d
 const message = (e: unknown) => e instanceof Error ? e.message : "Не удалось загрузить подготовку";
 
 export function PreparationSheet({ close }: { close: () => void }) {
+  const [selected, selectDay] = useState<number>();
   const [doc, setDoc] = useState<Preparation>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -21,7 +22,7 @@ export function PreparationSheet({ close }: { close: () => void }) {
   return <section role="dialog" aria-modal="true" aria-label="Онбординг"
     className="fixed inset-0 z-50 flex flex-col bg-surface text-ink"
     style={{ paddingTop: "env(safe-area-inset-top)" }}>
-    {doc ? <DocumentView doc={doc} close={close} reload={() => { setDoc(undefined); retry(n => n + 1); }} /> :
+    {doc ? <DocumentView doc={doc} day={selected ?? doc.weekday} selectDay={selectDay} close={close} reload={() => { setDoc(undefined); retry(n => n + 1); }} /> :
       <div className="m-auto p-6 text-center text-muted">
         {error || "Загрузка…"}
         {error && <button className={primary + " mt-4"} onClick={() => retry(n => n + 1)}>Повторить</button>}
@@ -30,10 +31,11 @@ export function PreparationSheet({ close }: { close: () => void }) {
   </section>;
 }
 
-function DocumentView({ doc, close, reload }: { doc: Preparation; close: () => void; reload: () => void }) {
+function DocumentView({ doc, day, selectDay, close, reload }: {
+  doc: Preparation; day: number; selectDay: (day: number) => void; close: () => void; reload: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(doc.draft ?? doc.guide);
-  const [day, selectDay] = useState(doc.weekday);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedDraft, setSavedDraft] = useState(doc.draft);
@@ -45,18 +47,18 @@ function DocumentView({ doc, close, reload }: { doc: Preparation; close: () => v
   const pending = useRef(Promise.resolve());
   const timer = useRef<number | undefined>(undefined);
   const position = "preparation:" + doc.day + ":" + doc.version;
-  const today = doc.guide.days[doc.weekday]!;
-  const blocks = [...today, ...doc.guide.common];
+  const canCheck = doc.required && day === doc.weekday;
+  const blocks = [...doc.guide.days[day]!, ...doc.guide.common];
   const images = blocks.flatMap(b => b.image ? [b.image] : []);
   const ready = images.every(id => photos[id]);
   const broken = images.some(id => photos[id] === false);
   const empty = !blocks.some(b => b.kind !== "divider" && (b.image || b.text.trim()));
 
   useEffect(() => {
-    if (ready && !editing && doc.required && scroll.current) {
+    if (ready && !editing && canCheck && scroll.current) {
       scroll.current.scrollTop = Number(sessionStorage.getItem(position)) || 0;
     }
-  }, [ready, editing, doc.required, position]);
+  }, [ready, editing, canCheck, position]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   // Записи черновика идут последовательно. Публикация ждёт последнюю начатую запись.
@@ -109,16 +111,17 @@ function DocumentView({ doc, close, reload }: { doc: Preparation; close: () => v
       {error} <button className="p-1 text-accent" onClick={reload}>Перечитать</button>
     </div>}
     <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line"
-      onScroll={e => { if (!editing && doc.required && ready && !busy) sessionStorage.setItem(position, String(e.currentTarget.scrollTop)); }}>
+      onScroll={e => { if (!editing && canCheck && ready && !busy) sessionStorage.setItem(position, String(e.currentTarget.scrollTop)); }}>
       <div className="mx-auto max-w-xl break-words px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-5">
+        <div role="group" aria-label="День недели" className="mb-4 grid grid-cols-7 rounded-2xl border border-line bg-card p-1">
+          {[1, 2, 3, 4, 5, 6, 0].map((n, i) => <button key={n} aria-label={days[n]} aria-pressed={day === n}
+            aria-current={n === doc.weekday ? "date" : undefined} disabled={busy}
+            className={"rounded-xl py-3 text-sm font-medium " +
+              (day === n ? "bg-accent text-white" : n === doc.weekday ? "text-accent" : "text-muted")}
+            onClick={() => selectDay(n)}>{["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][i]}</button>)}
+        </div>
+        <h2 className="mb-4 text-2xl font-semibold">{days[day]}</h2>
         {editing ? <fieldset disabled={busy} className="min-w-0">
-          <legend className="mb-3 text-sm font-medium text-muted">Правила дня</legend>
-          <div className="grid grid-cols-7 rounded-2xl border border-line bg-card p-1">
-            {[1,2,3,4,5,6,0].map((n, i) => <button key={n} aria-label={days[n]} aria-pressed={day === n}
-              className={"rounded-xl py-3 text-sm font-medium " + (day === n ? "bg-accent text-white" : "text-muted")}
-              onClick={() => selectDay(n)}>{["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][i]}</button>)}
-          </div>
-          <h2 className="mt-4 text-xl font-semibold">{days[day]}</h2>
           <EditBlocks key={day} blocks={draft.days[day]!} uploading={setBusy} fail={setError}
             change={list => change({ ...draft, days: draft.days.map((d, n) => n === day ? list : d) })} />
           <h2 className="mt-6 text-xl font-semibold">На каждый день</h2>
@@ -126,7 +129,6 @@ function DocumentView({ doc, close, reload }: { doc: Preparation; close: () => v
           <p className="mt-5 text-sm text-muted">«Сохранить» обновит подготовку. «Отмена» удалит правки черновика.</p>
         </fieldset> : <>
           {doc.draft && <button className="mb-5 text-sm text-accent" onClick={() => setEditing(true)}>Продолжить черновик →</button>}
-          <h2 className="mb-4 text-2xl font-semibold">{days[doc.weekday]}</h2>
           {empty ? <div className="text-muted">
             <p>Пока нет материалов на этот день. Добавь правила, заметки и примеры сделок.</p>
             {!doc.draft && <button className={primary + " mt-6"} onClick={() => setEditing(true)}>Добавить материалы</button>}
@@ -134,7 +136,11 @@ function DocumentView({ doc, close, reload }: { doc: Preparation; close: () => v
             zoom={url => { setLarge(false); setZoom(url); }}
             loaded={(id, ok) => setPhotos(prev => ({ ...prev, [id]: ok }))} />)}
           {broken && <button onClick={reload} className="py-4 text-accent">Загрузить скриншоты повторно</button>}
-          {doc.required && <button className={primary + " mt-6"} disabled={busy || !ready}
+          {doc.required && !canCheck && <button className="mt-4 w-full py-3 text-accent"
+            onClick={() => { scroll.current?.scrollTo(0, 0); selectDay(doc.weekday); }}>
+            Вернуться к сегодняшней подготовке
+          </button>}
+          {canCheck && <button className={primary + " mt-6"} disabled={busy || !ready}
             onClick={() => finish("check")}>{broken ? "Скриншот недоступен" : !ready ? "Загрузка…" : "✓ Проверено"}</button>}
         </>}
       </div>
