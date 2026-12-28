@@ -1,4 +1,4 @@
-import { dayOffWeekdayName, isSundayOff, sundayCheckDays, weekdayOfDayKey } from "../risk/limits.js";
+import { dayOffWeekdayName, isSundayOff, isTuesdayOff, scheduleCheckDays, weekdayOfDayKey } from "../risk/limits.js";
 import { computeStreakDayOffKeys, type OutcomeDay } from "../risk/streakDaysOff.js";
 import { parseRRRatio } from "../trades/math.js";
 import { getTradingDayKey } from "../risk/tradingDay.js";
@@ -174,7 +174,7 @@ function isDayOff(dayKey: string, traded: boolean, streakDayOffs: Set<string>): 
 
 export function calendarCheckDays(year: number, month: number): string[] {
   return Array.from({ length: daysInMonth(year, month) }, (_, i) =>
-    sundayCheckDays(toDayKey(year, month, i + 1))).flat();
+    scheduleCheckDays(toDayKey(year, month, i + 1))).flat();
 }
 
 /**
@@ -191,11 +191,13 @@ export function buildTradingCalendar(input: {
   /** Ключ сегодняшнего ТОРГОВОГО дня: по нему отделяются будущие дни. */
   todayKey: string;
   losingDays?: ReadonlySet<string>;
+  winningDays?: ReadonlySet<string>;
   settings: { resetHour: number; tzOffsetMinutes: number };
 }): CalendarDay[] {
   const byDay = aggregateByTradingDay(input.trades, input.settings);
   const streakDayOffs = computeStreakDayOffKeys(toOutcomeDays(byDay));
 
+  const winningDays = input.winningDays ?? new Set<string>();
   const days: CalendarDay[] = [];
   for (let day = 1; day <= daysInMonth(input.year, input.month); day += 1) {
     const dayKey = toDayKey(input.year, input.month, day);
@@ -211,6 +213,7 @@ export function buildTradingCalendar(input: {
       r: dayKey === "2026-11-23" && total !== null ? 1 : total,
       trades: bucket?.trades ?? 0,
       dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs) ||
+        (!bucket && dayKey <= input.todayKey && isTuesdayOff(dayKey, winningDays)) ||
         (!bucket && !!input.losingDays && isSundayOff(dayKey, input.losingDays)),
       future: dayKey > input.todayKey,
     });

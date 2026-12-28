@@ -20,6 +20,7 @@ export function identifyLock(lock: LockSource, now: Date, clock: ExceptionClock,
       if (lock.id === undefined) throw new Error("Нет идентификатора ограничения");
       source = lock.id;
       break;
+    case "tuesday_limit":
     case "daily_loss":
     case "daily_stop_losses":
     case "daily_take_profits":

@@ -19,7 +19,7 @@ import { RiskTreeSheet } from "./dashboard/RiskTreeSheet";
 
 // Только закрытие дня по итогам сделок. Короткие паузы и расписание оставляют подсказки.
 const TRADE_DAY_LOCKS = new Set([
-  "daily_loss", "daily_stop_losses", "daily_take_profits", "daily_mixed_outcomes",
+  "tuesday_limit", "daily_loss", "daily_stop_losses", "daily_take_profits", "daily_mixed_outcomes",
   "first_strong_tp", "weekday_off_plan_close", "first_stop_closes_day", "take_streak", "edge_stops",
 ]);
 
@@ -36,7 +36,7 @@ function formatFuturesEquity(value: string | null | undefined): string {
 export function Dashboard() {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const [preferredSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [livePrices, setLivePrices] = useState<Record<string, number>>({});
   const [preparing, setPreparing] = useState(false);
@@ -99,7 +99,6 @@ export function Dashboard() {
         if (seq !== loadSeqRef.current) return;
         setError(null);
         setData(response);
-        setSelectedSymbol((current) => current ?? response.assets[0]?.symbol ?? null);
 
         const previousLevel = previousLevelRef.current;
         if (previousLevel !== null && response.risk.currentLevel > previousLevel) {
@@ -144,6 +143,9 @@ export function Dashboard() {
   const isBlocked = !data.activeTrade && !hasExternalPositions && data.risk.activeLocks.length > 0;
   const assetSlLocks = data.risk.assetSlLocks ?? [];
   const pendingWithdrawals = data.risk.pendingWithdrawals ?? [];
+  const disabledSymbols = data.risk.disabledSymbols ?? [];
+  const available = data.assets.filter(asset => !disabledSymbols.includes(asset.symbol));
+  const selectedSymbol = available.find(asset => asset.symbol === preferredSymbol)?.symbol ?? available[0]?.symbol ?? null;
   const selectedAssetSlLock = selectedSymbol
     ? assetSlLocks.find((lock) => lock.symbol === selectedSymbol)
     : undefined;
@@ -246,7 +248,7 @@ export function Dashboard() {
         >
           {(assessment, cancel) => <>
             {assetSlLocks.length > 0 && <AssetSlBlockedPanel locks={assetSlLocks} onExpired={loadDashboard} />}
-            <AssetTabs assets={data.assets} selected={selectedSymbol} onSelect={setSelectedSymbol} />
+            <AssetTabs assets={data.assets} disabledSymbols={disabledSymbols} selected={selectedSymbol} onSelect={setSelectedSymbol} />
             {selectedSymbol && (
               <TradeForm
                 key={selectedSymbol}

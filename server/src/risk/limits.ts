@@ -1,5 +1,5 @@
 import type { TradeOutcome } from "../history/outcome.js";
-import { getLocalHour, getNextResetAt } from "./tradingDay.js";
+import { getLocalHour, getNextResetAt, getTradingDayKey } from "./tradingDay.js";
 
 export type BlockType =
   | "cooldown"
@@ -16,6 +16,7 @@ export type BlockType =
    * manual_block, в risk_locks не хранится — выводится из кода и ключа торгового дня.
    */
   | "weekday_day_off"
+  | "tuesday_limit"
   /**
    * Добровольная пауза «поберечь депозит» — единственный лок, который пользователь ставит
    * себе сам кнопкой на дашборде (раньше — ответом на поп-ап про состояние, убран
@@ -146,16 +147,47 @@ const WEEKDAY_LIMITS: Record<number, WeekdayLimitRule> = {
 /** Сколько стопов — и там, где тейк тоже закрывает день, тейков — закрывают такой день. */
 export const WEEKDAY_SINGLE_LIMIT = 1;
 
+const TUESDAY_RULE_START = "2026-12-29";
+
+export function mondayForTuesday(dayKey: string): string | null {
+  if (dayKey < TUESDAY_RULE_START || weekdayOfDayKey(dayKey) !== 2) return null;
+  return new Date(Date.parse(dayKey + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
+}
+
+export function isTuesdayOff(dayKey: string, winningDays: ReadonlySet<string>): boolean {
+  const monday = mondayForTuesday(dayKey);
+  return monday !== null && !winningDays.has(monday);
+}
+
+export function disabledSymbols(dayKey: string): string[] {
+  return mondayForTuesday(dayKey) ? ["WLD-USDT"] : [];
+}
+
+// Считаем по закрытию, как остальные дневные лимиты, включая безубыток.
+// Последняя сделка доступна сразу, даже пока пересчитываются дневные счётчики.
+export function tuesdayLimit(
+  now: Date, dayKey: string, lastClosedAt: Date | null,
+  config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+): Block | null {
+  if (!mondayForTuesday(dayKey) || !lastClosedAt ||
+      getTradingDayKey(lastClosedAt, config.resetHour, config.tzOffsetMinutes) !== dayKey) return null;
+  return {
+    type: "tuesday_limit",
+    reason: "Сделка вторника закрыта. На сегодня достаточно.",
+    until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
+  };
+}
+
 // Календарь учитывает начало действия каждого правила.
 const DAYS_OFF = [
-  { weekday: 2, name: "Вторник", since: "2026-12-08" },
+  { weekday: 2, name: "Вторник", since: "2026-12-08", before: TUESDAY_RULE_START },
   { weekday: 5, name: "Пятница", since: "2026-11-06" },
 ];
 
 export function dayOffWeekdayName(dayKey: string): string | null {
   const weekday = weekdayOfDayKey(dayKey);
   const match = DAYS_OFF.find(
-    (day) => day.weekday === weekday && dayKey >= day.since,
+    (day) => day.weekday === weekday && dayKey >= day.since && (!day.before || dayKey < day.before),
   );
   return match?.name ?? null;
 }
@@ -171,6 +203,12 @@ export function isSundayOff(dayKey: string, losingDays: ReadonlySet<string>): bo
   return sundayCheckDays(dayKey).some(key => losingDays.has(key));
 }
 
+export function scheduleCheckDays(dayKey: string): string[] {
+  const monday = mondayForTuesday(dayKey);
+  return monday ? [monday] : sundayCheckDays(dayKey);
+}
+
+export const TUESDAY_OFF_DETAIL = "Понедельник завершился без прибыли. Сегодня отдыхаем.";
 export const SUNDAY_OFF_DETAIL = "Среда или четверг этой недели закрылись в минус. Сегодня отдыхаем.";
 
 export function buildDayOffBlock(
@@ -178,16 +216,19 @@ export function buildDayOffBlock(
   dayKey: string,
   config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
   losingDays: ReadonlySet<string> = new Set(),
+  winningDays: ReadonlySet<string> = new Set(),
 ): Block | null {
   const sundayOff = isSundayOff(dayKey, losingDays);
-  const name = sundayOff ? "Воскресенье" : dayOffWeekdayName(dayKey);
+  const tuesdayOff = isTuesdayOff(dayKey, winningDays);
+  const name = tuesdayOff ? "Вторник" : sundayOff ? "Воскресенье" : dayOffWeekdayName(dayKey);
+  const detail = tuesdayOff ? TUESDAY_OFF_DETAIL : sundayOff ? SUNDAY_OFF_DETAIL : "Сегодня можно отдохнуть";
   if (name === null) return null;
   return {
     type: "weekday_day_off",
     // Тон подбадривающий намеренно (просьба пользователя от 06.11.2026): выходной — это
     // не наказание и не сорванный день, а возможность отдохнуть, и плашка не должна
     // читаться как запрет. Без названия дня недели в хвосте: день может быть любой.
-    reason: sundayOff ? `Воскресенье — выходной. ${SUNDAY_OFF_DETAIL}` : `${name} — выходной. Сегодня можно отдохнуть`,
+    reason: `${name} — выходной. ${detail}`,
     until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
   };
 }

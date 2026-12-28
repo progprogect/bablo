@@ -27,6 +27,7 @@ import {
 } from "../withdrawals/service.js";
 import { withdrawalBlockReason } from "./withdrawals.js";
 import {
+  disabledSymbols,
   evaluateAssetSlBlocks,
   evaluateCooldownBlock,
   evaluateDailyLimitBlocks,
@@ -113,6 +114,7 @@ export type RiskSnapshot = {
   activeLocks: RiskLockView[];
   /** Per-asset: символы со стопом сегодня — форма остаётся, вход в эти активы запрещён. */
   assetSlLocks: RiskLockView[];
+  disabledSymbols: string[];
   /**
    * Максимальный R/R тейка для новой сделки: 2 после стопа (правило #11), иначе null —
    * без ограничения. UI прячет дальние пресеты, сервер проверяет то же при постановке TP.
@@ -187,6 +189,7 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
     hasActiveTrade: activeTrade !== null,
     activeLocks: globalLocks.map(toLockView),
     assetSlLocks: assetSlLocks.map(toLockView),
+    disabledSymbols: disabledSymbols(dayKey),
     maxTpRatio: lastWasStop ? MAX_RR_AFTER_STOP : null,
     pendingWithdrawals,
     // Минимум в снапшоте пуст намеренно: он у каждого актива свой (assets.minStopPct в
@@ -228,6 +231,10 @@ export async function checkCanOpenTrade(
 
   const now = new Date();
   const { locks, settings } = await resolveLocks(now);
+  const dayKey = getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes);
+  if (disabledSymbols(dayKey).includes(symbol)) {
+    throw new RiskBlockedError("Во вторник WLD недоступен для открытия сделок.");
+  }
   const effective = pickEffectiveBlock(locks);
   if (effective) {
     throw new RiskBlockedError(effective.reason, effective.until);

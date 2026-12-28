@@ -1,4 +1,4 @@
-import { listLosingDays } from "../db/repositories/dailyStats.js";
+import { listDayResults } from "../db/repositories/dailyStats.js";
 import type { FastifyInstance } from "fastify";
 import { listEquityAdjustments } from "../db/repositories/equityAdjustments.js";
 import { listEquitySnapshots } from "../db/repositories/equitySnapshots.js";
@@ -121,7 +121,7 @@ export async function registerStatsRoutes(app: FastifyInstance): Promise<void> {
           year,
           month,
           trades: rows.map(toCalendarTradeInput),
-          losingDays: await listLosingDays(calendarCheckDays(year, month), todayKey),
+          ...await listDayResults(calendarCheckDays(year, month), todayKey),
           todayKey,
           settings: riskSettings,
         }),

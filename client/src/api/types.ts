@@ -130,6 +130,7 @@ export type RiskSnapshot = {
   activeLocks: RiskLock[];
   /** Per-asset стопы дня — форма остаётся, вход в эти активы запрещён. */
   assetSlLocks: RiskLock[];
+  disabledSymbols: string[];
   /** Максимальный R/R тейка: 2 после стопа (правило #11), null — без ограничения. */
   maxTpRatio: number | null;
   /** Незакрытые выводы прибыли по уровням (правило #12) — пока не пусто, торговля закрыта. */

@@ -40,7 +40,10 @@ const stopRows = [
 const week: { day: string; rows: Scenario[]; hint?: string }[] = [
   { day: "Понедельник", rows: [take, stop, scenario("day", "Вне плана")],
     hint: "Вне плана — сделка закрыта вручную, мимо тейка и стопа." },
-  { day: "Вторник", rows: [dayOff] },
+  { day: "Вторник", rows: [
+    scenario("tp", "Пн в плюс", "одна сделка", false),
+    scenario("day", "Пн без прибыли", "выходной"),
+  ], hint: "После первой сделки торговля закрывается при любом результате. WLD по вторникам недоступен." },
   { day: "Среда", rows: [scenario("tp", "Тейк любого R", "торгуем дальше", false), ...stopRows] },
   { day: "Четверг", rows: [
     {

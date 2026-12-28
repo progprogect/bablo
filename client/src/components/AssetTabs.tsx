@@ -3,6 +3,7 @@ import type { Asset } from "../api/types";
 type AssetTabsProps = {
   assets: Asset[];
   selected: string | null;
+  disabledSymbols?: string[];
   onSelect: (symbol: string) => void;
 };
 
@@ -11,7 +12,7 @@ function displayName(symbol: string): string {
   return symbol.replace(/-USDT$/, "");
 }
 
-export function AssetTabs({ assets, selected, onSelect }: AssetTabsProps) {
+export function AssetTabs({ assets, selected, onSelect, disabledSymbols = [] }: AssetTabsProps) {
   if (assets.length === 0) {
     return (
       <p className="px-6 text-center text-sm text-slate-500">
@@ -28,11 +29,12 @@ export function AssetTabs({ assets, selected, onSelect }: AssetTabsProps) {
           <button
             key={asset.id}
             type="button"
+            disabled={disabledSymbols.includes(asset.symbol)}
             onClick={() => onSelect(asset.symbol)}
             className={
               isActive
                 ? "rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white"
-                : "rounded-full border border-line bg-card px-4 py-1.5 text-sm text-slate-500"
+                : "rounded-full border border-line bg-card px-4 py-1.5 text-sm text-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
             }
           >
             {displayName(asset.symbol)}

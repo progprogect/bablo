@@ -183,3 +183,14 @@ test("воскресный выходной заменяет обычное пр
   assert.deepEqual(applyDayOffNotice(sunday, false).map(n => n.id), ["weekday"]);
   assert.deepEqual(applyDayOffNotice(decemberNotices(atDecember(18, 12)), false), []);
 });
+
+test("Во вторник на дашборде либо правило одной сделки, либо одна карточка выходного", () => {
+  const notices = decemberNotices(atDecember(29, 12));
+  const open = applyDayOffNotice(notices, false);
+  assert.equal(open.length, 1);
+  assert.match(open[0]!.detail, /Одна сделка.*WLD/);
+  const off = applyDayOffNotice(notices, true);
+  assert.equal(off.length, 1);
+  assert.equal(off[0]?.title, "Вторник — выходной");
+  assert.match(off[0]!.detail, /Понедельник/);
+});

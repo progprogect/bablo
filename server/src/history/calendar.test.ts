@@ -247,3 +247,15 @@ test("ВС на границе года учитывает среду и чет�
   assert.equal(dayOf(days, 3)?.dayOff, true);
   assert.equal(dayOf(days, 10)?.dayOff, false);
 });
+
+test("Условный вторник в календаре зависит от завершённого ПН, прошлые выходные сохранены", () => {
+  const days = (todayKey: string, profit: boolean) => buildTradingCalendar({
+    year: 2026, month: 12, trades: [], todayKey, settings: SETTINGS,
+    winningDays: new Set(profit ? ["2026-12-21", "2026-12-28"] : []),
+  });
+  assert.equal(dayOf(days("2026-12-28", false), 29)?.dayOff, false);
+  assert.equal(dayOf(days("2026-12-29", false), 29)?.dayOff, true);
+  assert.equal(dayOf(days("2026-12-29", true), 29)?.dayOff, false);
+  assert.equal(dayOf(days("2026-12-29", true), 22)?.dayOff, true);
+  assert.ok(calendarCheckDays(2027, 6).includes("2027-05-31"));
+});
