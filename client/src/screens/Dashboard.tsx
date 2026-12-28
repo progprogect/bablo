@@ -201,13 +201,18 @@ export function Dashboard() {
       {notice && <p className="px-6 text-center text-sm text-amber-700">{notice}</p>}
 
       {data.activeTrade && (
-        <ActiveTradeCard
-          trade={data.activeTrade}
-          livePrice={livePrices[data.activeTrade.symbol]}
-          maxTpRatio={data.risk.maxTpRatio ?? null}
-          onUpdated={handleTradeUpdated}
-          onClosed={loadDashboard}
-        />
+        <div className="flex flex-col gap-3">
+          <ActiveTradeCard
+            trade={data.activeTrade}
+            livePrice={livePrices[data.activeTrade.symbol]}
+            maxTpRatio={data.risk.maxTpRatio ?? null}
+            onUpdated={handleTradeUpdated}
+            onClosed={loadDashboard}
+          />
+          <p className="px-4 text-center text-base font-bold text-rose-600">
+            Наблюдение за трекером - это тильт
+          </p>
+        </div>
       )}
 
       {hasExternalPositions && <ExternalPositionsPanel positions={data.externalPositions} />}
