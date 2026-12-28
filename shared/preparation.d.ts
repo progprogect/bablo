@@ -7,7 +7,8 @@ export type Block = {
   spans?: TextSpan[];
   image?: string;
 };
-export type Guide = { common: Block[]; days: Block[][] }; // 0 — воскресенье
+// Пустой массив оставлен для совместимости с прежним клиентом.
+export type Guide = { common: []; days: Block[][] }; // 0 — воскресенье
 export type PreparationStatus = {
   day: string;
   weekday: number;

@@ -11,8 +11,8 @@ const row = (guide: Guide, checkedDay: string | null = null) => ({ guide, checke
 
 test("Пустая подготовка, пробелы, черновик и одни разделители оставляют вход доступным", () => {
   const guide = empty();
-  guide.common.push({ kind: "divider", text: "" }, { kind: "text", text: " " });
-  const stored = { ...row(guide), draft: { ...empty(), common: [{ kind: "text", text: "Черновик" }] } };
+  guide.days[1]!.push({ kind: "divider", text: "" }, { kind: "text", text: " " });
+  const stored = { ...row(guide), draft: { ...empty(), days: guide.days.map(() => [{ kind: "text", text: "Черновик" }]) } };
   const result = preparationStatus(stored, config, monday);
   assert.equal(result.required, false);
   assert.equal(canConfirm(result, result), false);
@@ -26,9 +26,10 @@ test("Материалы понедельника появляются стро�
   assert.equal(preparationStatus(row(guide), { ...config, resetHour: 8 }, monday).required, false);
 });
 
-test("Общая часть обязательна каждый день, завершение сохраняется при правке до сброса", () => {
+test("Подтверждение сохраняется при правке до сброса, следующий день проверяется отдельно", () => {
   const guide = empty();
-  guide.common.push({ kind: "title", text: "Эталоны" });
+  guide.days[1]!.push({ kind: "title", text: "Эталоны" });
+  guide.days[0]!.push({ kind: "text", text: "Воскресенье" });
   const old = preparationStatus(row(guide), config, before);
   assert.equal(old.required, true);
   assert.equal(old.resetAt, monday.toISOString());
@@ -44,7 +45,7 @@ test("Общая часть обязательна каждый день, зав
 test("Скриншот без подписи требует просмотра, одинаковое фото хранится один раз", () => {
   const guide = empty();
   const image = "a232736e-3462-4c12-8d01-519fd9462eca";
-  guide.common.push({ kind: "image", image, text: "" });
+  guide.days[0]!.push({ kind: "image", image, text: "" });
   guide.days[1]!.push({ kind: "image", image, text: "Комментарий" });
   assert.ok(validGuide(guide));
   assert.deepEqual(imageIds(guide), [image]);
@@ -56,13 +57,13 @@ test("Некорректный документ, чужой URL и неизве�
   assert.ok(!validGuide({ common: [], days: [] }));
   for (const b of [null, { kind: "html", text: "" }, { kind: "image", image: "https://example.com", text: "" },
     { kind: "text", text: 1 }, { kind: "divider", text: "\0" }]) {
-    assert.ok(!validGuide({ ...empty(), common: [b] }));
+    assert.ok(!validGuide({ ...empty(), days: empty().days.map(() => [b]) }));
   }
 });
 
 test("Онбординг принимает жирный текст с фоном и прежнюю разметку без диапазонов", () => {
   const guide = empty();
-  guide.common.push({ kind: "text", text: "**Эталон**" }, {
+  guide.days[1]!.push({ kind: "text", text: "**Эталон**" }, {
     kind: "text", text: "Эталон сделки", spans: [{ from: 0, to: 6, styles: ["bold", "green"] }],
   });
   assert.ok(validGuide(guide));
@@ -72,6 +73,26 @@ test("Онбординг отклоняет неверные границы, п�
   const mark = { from: 0, to: 2, styles: ["bold"] };
   for (const spans of [null, [null], [{ ...mark, from: -1 }], [{ ...mark, to: 4 }],
     [mark, mark], [{ ...mark, styles: ["unknown"] }]]) {
-    assert.equal(validGuide({ ...empty(), common: [{ kind: "text", text: "abc", spans }] }), false);
+    assert.equal(validGuide({ ...empty(), days: empty().days.map(() => [{ kind: "text", text: "abc", spans }]) }), false);
+  }
+});
+
+test("После переноса старый клиент не может заново опубликовать общую часть", () => {
+  assert.equal(validGuide({ ...empty(), common: [{ kind: "text", text: "Эталон" }] }), false);
+});
+
+test("Материалы среды требуют проверки только в среду, фотографии сохраняются в документе", () => {
+  const guide = empty();
+  const image = "a232736e-3462-4c12-8d01-519fd9462eca";
+  guide.days[3]!.push(
+    { kind: "title", text: "Среда" },
+    { kind: "text", text: "Эталон", spans: [{ from: 0, to: 6, styles: ["bold", "green"] }] },
+    { kind: "image", image, text: "Вход" },
+  );
+  assert.ok(validGuide(guide));
+  assert.deepEqual(imageIds(guide), [image]);
+  for (let i = 0; i < 7; i++) {
+    const date = new Date(monday.getTime() + i * 86400000);
+    assert.equal(preparationStatus(row(guide), config, date).required, i === 2);
   }
 });

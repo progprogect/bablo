@@ -48,7 +48,7 @@ function DocumentView({ doc, day, selectDay, close, reload }: {
   const timer = useRef<number | undefined>(undefined);
   const position = "preparation:" + doc.day + ":" + doc.version;
   const canCheck = doc.required && day === doc.weekday;
-  const blocks = [...doc.guide.days[day]!, ...doc.guide.common];
+  const blocks = doc.guide.days[day]!;
   const images = blocks.flatMap(b => b.image ? [b.image] : []);
   const ready = images.every(id => photos[id]);
   const broken = images.some(id => photos[id] === false);
@@ -124,8 +124,6 @@ function DocumentView({ doc, day, selectDay, close, reload }: {
         {editing ? <fieldset inert={busy} disabled={busy} className="min-w-0">
           <EditBlocks key={day} blocks={draft.days[day]!} uploading={setBusy} fail={setError}
             change={list => change({ ...draft, days: draft.days.map((d, n) => n === day ? list : d) })} />
-          <h2 className="mt-6 text-xl font-semibold">На каждый день</h2>
-          <EditBlocks blocks={draft.common} change={common => change({ ...draft, common })} uploading={setBusy} fail={setError} />
           <p className="mt-5 text-sm text-muted">«Сохранить» обновит подготовку. «Отмена» удалит правки черновика.</p>
         </fieldset> : <>
           {doc.draft && <button className="mb-5 text-sm text-accent" onClick={() => setEditing(true)}>Продолжить черновик →</button>}

@@ -239,6 +239,13 @@
       "when": 1798060000000,
       "tag": "0033_entry_assessment",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798146400000,
+      "tag": "0034_preparation_wednesday",
+      "breakpoints": true
     }
   ]
 }

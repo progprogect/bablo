@@ -28,12 +28,12 @@ function validBlock(value: unknown): value is Block {
 export function validGuide(value: unknown): value is Guide {
   if (!value || typeof value !== "object") return false;
   const { common, days } = value as Guide;
-  return Array.isArray(days) && days.length === 7 &&
-    [common, ...days].every(list => Array.isArray(list) && list.every(validBlock));
+  return Array.isArray(common) && common.length === 0 && Array.isArray(days) && days.length === 7 &&
+    days.every(list => Array.isArray(list) && list.every(validBlock));
 }
 
 export function imageIds(guide: Guide): string[] {
-  return [...new Set([guide.common, ...guide.days].flat().flatMap(b => b.image ? [b.image] : []))];
+  return [...new Set(guide.days.flat().flatMap(b => b.image ? [b.image] : []))];
 }
 
 export type DayConfig = { resetHour: number; tzOffsetMinutes: number };
@@ -44,7 +44,7 @@ export function preparationStatus(
   const day = getTradingDayKey(now, config.resetHour, config.tzOffsetMinutes);
   const weekday = new Date(day).getUTCDay();
   const content = (b: Block) => b.kind === "image" || (b.kind !== "divider" && b.text.trim() !== "");
-  const hasContent = row.guide.common.some(content) || !!row.guide.days[weekday]?.some(content);
+  const hasContent = !!row.guide.days[weekday]?.some(content);
   return {
     day, weekday, version: row.version,
     resetAt: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes).toISOString(),
