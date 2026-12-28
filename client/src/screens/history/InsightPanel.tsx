@@ -1,3 +1,4 @@
+import { entryModels } from "../../../../server/src/risk/entryAssessment";
 import { useEffect, useState } from "react";
 import type { TradeInsights } from "../../api/types";
 import { BlockedMark } from "../../components/BlockedMark";
@@ -66,9 +67,9 @@ function useGrown(): boolean {
  * Милая галочка у сильных часов: мягкий мятный кружок с округлым чеком — вместо
  * тяжёлого эмодзи ✅ (просьба от 30.08.2026). Цвет тот же, что у прибыли в истории.
  */
-function StrongHourMark() {
+function StrongMark() {
   return (
-    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-label="прибыльный час">
+    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-label="Винрейт от 50%">
       <circle cx="8" cy="8" r="8" className="fill-emerald-100" />
       <path
         d="M4.6 8.4 L7 10.8 L11.4 5.6"
@@ -108,9 +109,6 @@ function HourBar({
   grown: boolean;
 }) {
   const total = entry?.total ?? 0;
-  const share = total > 0 ? entry!.tpCount / total : null;
-  const pct = share !== null ? Math.round(share * 100) : null;
-  const isStrong = share !== null && share >= STRONG_SHARE;
   // Час без сделок не фильтруем: список гарантированно пустой, это тупик.
   const isSelectable = total > 0;
 
@@ -152,36 +150,7 @@ function HourBar({
         >
           {hour}ч
         </span>
-        <span className="relative h-2 flex-1 overflow-hidden rounded-full bg-line/70">
-          {/* Засечка ровно на половине дорожки — граница «прибыльного» часа. Лежит ПОД полосой:
-              у сильных часов её закрывает заливка, у слабых видно, сколько не дотянули. */}
-          <span className="absolute inset-y-0 left-1/2 w-px bg-slate-900/10" />
-          {pct !== null && (
-            <span
-              className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ease-out ${
-                isStrong
-                  ? "bg-gradient-to-r from-emerald-400 to-emerald-500"
-                  : "bg-gradient-to-r from-slate-300 to-slate-400"
-              }`}
-              style={{ width: `${grown ? Math.max(pct, MIN_BAR_PCT) : 0}%` }}
-            />
-          )}
-        </span>
-        <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-slate-400">
-          {total > 0 ? `${entry!.tpCount}/${total}` : "—"}
-        </span>
-        <span
-          className={`w-8 shrink-0 text-right text-[11px] font-medium tabular-nums ${
-            isStrong ? "text-emerald-600" : "text-slate-500"
-          }`}
-        >
-          {pct !== null ? `${pct}%` : ""}
-        </span>
-        {/* Замок (час закрыт вручную, правило #10) главнее галочки сильного часа:
-            блокировка — решение пользователя и от винрейта часа не зависит. */}
-        <span className="w-3.5 shrink-0">
-          {isBlocked ? <BlockedMark label="час закрыт для торговли" /> : isStrong ? <StrongHourMark /> : null}
-        </span>
+        <WinRateBar entry={entry} grown={grown} isBlocked={isBlocked} />
       </button>
     </li>
   );
@@ -301,5 +270,68 @@ export function InsightPanel({
         </p>
       )}
     </div>
+  );
+}
+
+function WinRateBar({ entry, grown, isBlocked = false }: {
+  entry?: { tpCount: number; total: number }; grown: boolean; isBlocked?: boolean;
+}) {
+  const { tpCount, total } = entry ?? { tpCount: 0, total: 0 };
+  const share = total > 0 ? tpCount / total : null;
+  const pct = share !== null ? Math.round(share * 100) : null;
+  const isStrong = share !== null && share >= STRONG_SHARE;
+  return (
+    <>
+      <span className="relative h-2 flex-1 overflow-hidden rounded-full bg-line/70">
+        {/* Засечка ровно на половине дорожки — граница «прибыльного» часа. Лежит ПОД полосой:
+            у сильных часов её закрывает заливка, у слабых видно, сколько не дотянули. */}
+        <span className="absolute inset-y-0 left-1/2 w-px bg-slate-900/10" />
+        {pct !== null && (
+          <span
+            className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ease-out ${
+              isStrong
+                ? "bg-gradient-to-r from-emerald-400 to-emerald-500"
+                : "bg-gradient-to-r from-slate-300 to-slate-400"
+            }`}
+            style={{ width: `${grown ? Math.max(pct, MIN_BAR_PCT) : 0}%` }}
+          />
+        )}
+      </span>
+      <span className="min-w-9 shrink-0 text-right text-[11px] tabular-nums text-slate-400">
+        {total > 0 ? `${tpCount}/${total}` : "—"}
+      </span>
+      <span
+        className={`w-8 shrink-0 text-right text-[11px] font-medium tabular-nums ${
+          isStrong ? "text-emerald-600" : "text-slate-500"
+        }`}
+      >
+        {pct !== null ? `${pct}%` : ""}
+      </span>
+      {/* Замок (час закрыт вручную, правило #10) главнее галочки сильного часа:
+          блокировка — решение пользователя и от винрейта часа не зависит. */}
+      <span className="w-3.5 shrink-0">
+        {isBlocked ? <BlockedMark label="час закрыт для торговли" /> : isStrong ? <StrongMark /> : null}
+      </span>
+    </>
+  );
+}
+
+export function StrategiesCard({ insights }: { insights: TradeInsights }) {
+  const grown = useGrown();
+  return (
+    <section className="mx-4 rounded-2xl border border-line bg-card p-4 shadow-sm">
+      <h2 className="text-sm font-medium text-ink">Винрейт по сетапам</h2>
+      <p className="mt-1 text-xs text-slate-500">Тейки / сделки за всё время</p>
+      <ul className="mt-5 flex flex-col gap-5">
+        {Object.entries(entryModels).map(([id, name]) => (
+          <li key={id}>
+            <h3 className="text-sm font-medium text-ink">{name}</h3>
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <WinRateBar entry={insights.strategyOutcomes?.find(item => item.model === id)} grown={grown} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

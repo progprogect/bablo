@@ -144,8 +144,6 @@ export const selfDayOffRequest = (kind: SelfDayOffKind) =>
 
 // --- Выводы прибыли по уровням (docs/RISK_ENGINE.md, правило #12) ---
 
-export const getWithdrawals = () => request<WithdrawalsState>("/withdrawals");
-
 /** Ручное подтверждение вывода: сумма должна совпасть с требуемой до цента. */
 export const confirmWithdrawalRequest = (id: number, amountUsd: number) =>
   request<WithdrawalsState>("/withdrawals/confirm", {

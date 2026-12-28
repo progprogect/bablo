@@ -1,8 +1,10 @@
+import { entryModels, type EntryAssessment } from "../risk/entryAssessment.js";
 import { getLocalHour } from "../risk/tradingDay.js";
 import { mergeHourStats, type HourBaselineEntry } from "./hourBaseline.js";
 import { isUnmarkedIntuitive, resolveTradeOutcome, type TradeOutcome } from "./outcome.js";
 
 export type InsightTradeInput = {
+  model?: EntryAssessment["model"];
   openedAt: Date;
   closeReason: string | null;
   resultR: number | null;
@@ -30,13 +32,14 @@ function outcomeOf(trade: InsightTradeInput): TradeOutcome {
 export type HourBucketStat = { hour: number; total: number; tpCount: number };
 
 export type TradeInsights = {
+  strategyOutcomes: { model: EntryAssessment["model"]; total: number; tpCount: number }[];
   /**
    * Разбивка по часам ОТКРЫТИЯ: для каждого часа с хотя бы одной закрытой сделкой —
    * сколько всего сделок открыто в этот час и сколько из них дошло до тейка (по исходу,
    * см. outcomeOf). Отсортировано по номеру часа ↑; UI (InsightPanel) сам раскладывает
    * в порядок торгового дня (7ч…6ч) и добивает пустые часы без данных.
    *
-   * Единственная метрика подсказки: 11.09.2026 из неё убраны статистика по пресетам R/R,
+   * 11.09.2026 из неё убраны статистика по пресетам R/R,
    * типичный час дневной цели и «время отработки 1/3» — вместе с их расчётами здесь.
    */
   hourlyOutcomes: { hour: number; tpCount: number; total: number }[];
@@ -48,7 +51,9 @@ function emptyHourBuckets(): HourBucketStat[] {
   return Array.from({ length: HOURS_IN_DAY }, (_, hour) => ({ hour, total: 0, tpCount: 0 }));
 }
 
-function bucketByOpenHour(trades: InsightTradeInput[], tzOffsetMinutes: number): HourBucketStat[] {
+function bucketOutcomes(trades: InsightTradeInput[], tzOffsetMinutes: number) {
+  const models = Object.keys(entryModels) as EntryAssessment["model"][];
+  const strategyOutcomes = models.map(model => ({ model, total: 0, tpCount: 0 }));
   const buckets = emptyHourBuckets();
 
   for (const trade of trades) {
@@ -59,14 +64,19 @@ function bucketByOpenHour(trades: InsightTradeInput[], tzOffsetMinutes: number):
     if (isUnmarkedIntuitive(trade)) continue;
     if (trade.statsExcluded) continue;
     const hour = getLocalHour(trade.openedAt, tzOffsetMinutes);
-    const bucket = buckets[hour]!;
-    bucket.total += 1;
-    if (outcomeOf(trade) === "tp") {
-      bucket.tpCount += 1;
+    const hourBucket = buckets[hour]!;
+    const win = outcomeOf(trade) === "tp" ? 1 : 0;
+    hourBucket.total++;
+    hourBucket.tpCount += win;
+    // Старые сделки без модели остаются только в разбивке по часам.
+    const strategy = strategyOutcomes.find(item => item.model === trade.model);
+    if (strategy) {
+      strategy.total++;
+      strategy.tpCount += win;
     }
   }
 
-  return buckets;
+  return { buckets, strategyOutcomes };
 }
 
 /**
@@ -84,6 +94,7 @@ function hourlyOutcomes(buckets: HourBucketStat[]): TradeInsights["hourlyOutcome
  * из которых считаются часы.
  */
 export type ClosedTradeRowForInsights = {
+  entryAssessment?: Pick<EntryAssessment, "model"> | null;
   openedAt: Date;
   closeReason: string | null;
   resultR: string | null;
@@ -98,6 +109,7 @@ export type ClosedTradeRowForInsights = {
 /** Приведение строки БД ко входу инсайтов — один разбор numeric, одна трактовка. */
 export function toInsightInput(row: ClosedTradeRowForInsights): InsightTradeInput {
   return {
+    model: row.entryAssessment?.model,
     openedAt: row.openedAt,
     closeReason: row.closeReason,
     resultR: row.resultR !== null ? Number(row.resultR) : null,
@@ -124,6 +136,6 @@ export function computeTradeInsights(
    */
   baseline: HourBaselineEntry[] = [],
 ): TradeInsights {
-  const computed = hourlyOutcomes(bucketByOpenHour(trades, tzOffsetMinutes));
-  return { hourlyOutcomes: mergeHourStats(computed, baseline) };
+  const { buckets, strategyOutcomes } = bucketOutcomes(trades, tzOffsetMinutes);
+  return { hourlyOutcomes: mergeHourStats(hourlyOutcomes(buckets), baseline), strategyOutcomes };
 }

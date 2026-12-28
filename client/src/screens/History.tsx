@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, getStats, getTradeHistory } from "../api/client";
 import { formatSignedR } from "../lib/format";
 import type { MonthlyStat, StatsResponse, Trade } from "../api/types";
-import { InsightPanel } from "./history/InsightPanel";
+import { InsightPanel, StrategiesCard } from "./history/InsightPanel";
 import { CalendarSheet } from "./history/CalendarSheet";
 import { MonthDetailSheet } from "./history/MonthDetailSheet";
 import { MonthlyStatCard } from "./history/MonthlyStatCard";
@@ -13,11 +13,10 @@ import { ChimeSoundPicker } from "./history/ChimeSoundPicker";
 import { NotificationsSection } from "./history/NotificationsSection";
 import { TradeRow } from "./history/TradeRow";
 import { TradingBlocksSection } from "./history/TradingBlocksSection";
-import { WithdrawalsCard } from "./history/WithdrawalsCard";
 
 const PAGE_SIZE = 20;
 
-type Tab = "trades" | "stats" | "withdrawals" | "settings";
+type Tab = "trades" | "stats" | "strategies" | "settings";
 
 export function History() {
   const [trades, setTrades] = useState<Trade[]>([]);
@@ -109,9 +108,9 @@ export function History() {
         <TabButton label="Сделки" active={tab === "trades"} onClick={() => setTab("trades")} />
         <TabButton label="Статистика" active={tab === "stats"} onClick={() => setTab("stats")} />
         <TabButton
-          label="Выводы"
-          active={tab === "withdrawals"}
-          onClick={() => setTab("withdrawals")}
+          label="Стратегии"
+          active={tab === "strategies"}
+          onClick={() => setTab("strategies")}
         />
         {/* Настройки (бывшие «Уведомления», переименованы 01.10.2026: сюда добавились
             ручные блокировки торговли) — по-прежнему иконка, а не слово: четыре таба в
@@ -139,11 +138,7 @@ export function History() {
         </div>
       )}
 
-      {tab === "withdrawals" && (
-        <div className="mx-4 flex flex-col gap-3">
-          <WithdrawalsCard />
-        </div>
-      )}
+      {tab === "strategies" && <StrategiesCard insights={stats.insights} />}
 
       {tab === "trades" && (
         <>
@@ -220,9 +215,10 @@ export function History() {
                 <TradeRow
                   key={trade.id}
                   trade={trade}
-                  onTradeUpdated={(updated) =>
-                    setTrades((current) => current.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)))
-                  }
+                  onTradeUpdated={(updated) => {
+                    setTrades((current) => current.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
+                    void getStats().then(setStats).catch(() => setError("Не удалось обновить статистику"));
+                  }}
                 />
               ))}
             </div>
@@ -324,7 +320,7 @@ function TabButton({
       aria-label={iconOnly ? label : undefined}
       title={iconOnly ? label : undefined}
       className={`flex items-center justify-center rounded-full py-1.5 text-sm ${tone} ${
-        iconOnly ? "px-2.5" : "px-3.5"
+        iconOnly ? "px-2" : "px-1.5 min-[360px]:px-2.5 min-[390px]:px-3.5"
       }`}
     >
       {iconOnly ? <GearIcon /> : label}

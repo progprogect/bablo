@@ -357,7 +357,7 @@ GET  /api/trades/month          — ?year&month: все сделки локал�
                                    best-effort, null при ошибке или пустой истории);
                                    детализация карточки месяца в «Статистике»
 GET  /api/stats                 — { insights, monthly, tzOffsetMinutes, blockedHours }:
-                                   инсайты по часам открытия (history/insights.ts), месячная
+                                   винрейт по часам и моделям входа (history/insights.ts), месячная
                                    статистика (history/monthlyStats.ts), таймзона риск-плана
                                    (в ней сгруппированы часы и в ней же UI считает «сейчас»)
                                    и часы, закрытые вручную в настройках (замки в подсказке),
@@ -529,3 +529,10 @@ tpPercent, checks, riskUsd (плановый 1R), riskAccepted и outlook. У п
 вычисляется по времени последнего закрытия. Снимок риска передаёт disabledSymbols
 для недоступных кнопок активов. Перед открытием позиции checkCanOpenTrade независимо
 проверяет тот же список для текущего торгового дня.
+
+## Винрейт стратегий
+
+GET /api/stats возвращает insights.strategyOutcomes с полями model, tpCount и total.
+Для закрытых сделок используется trades.entry_assessment.model. Источник названий
+и порядка — entryModels из risk/entryAssessment.ts. Стартовые данные по часам
+прибавляются только к hourlyOutcomes.

@@ -320,6 +320,11 @@ export type PagedTrades = {
 };
 
 export type TradeInsights = {
+  strategyOutcomes: {
+    model: import("../../../server/src/risk/entryAssessment").EntryAssessment["model"];
+    tpCount: number;
+    total: number;
+  }[];
   /** Все часы открытия с хотя бы одной закрытой сделкой: доля тейков, по номеру часа ↑. */
   hourlyOutcomes: { hour: number; tpCount: number; total: number }[];
 };

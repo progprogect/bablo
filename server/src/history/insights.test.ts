@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeTradeInsights, type InsightTradeInput } from "./insights.js";
+import { computeTradeInsights, toInsightInput, type InsightTradeInput } from "./insights.js";
 
 const TZ = 180; // UTC+3
 
@@ -138,4 +138,36 @@ test("computeTradeInsights: сделка «не учитывается» в ча
   assert.deepEqual(computeTradeInsights(trades, TZ).hourlyOutcomes, [
     { hour: 3, tpCount: 0, total: 1 },
   ]);
+});
+
+test("Стратегии используют сохранённую модель, старые сделки и начальные часы не распределяются", () => {
+  const row = {
+    openedAt: new Date("2026-12-29T08:00:00Z"), closeReason: "tp", resultR: "2",
+    entryPrice: "100", slPrice: "90", side: "long", statsOutcome: null, intuitiveOutcome: null,
+  };
+  const win = toInsightInput({ ...row, entryAssessment: { model: "impulse" } });
+  const loss = { ...win, closeReason: "sl", resultR: -1 };
+  const { strategyOutcomes, hourlyOutcomes } = computeTradeInsights([
+    win, loss, { ...win, model: "doubleExtreme" }, { ...loss, model: "engulfing" },
+    toInsightInput({ ...row, entryAssessment: null }),
+  ], TZ, [{ hour: 11, total: 10, tpCount: 6 }]);
+  assert.deepEqual(strategyOutcomes, [
+    { model: "impulse", total: 2, tpCount: 1 },
+    { model: "doubleExtreme", total: 1, tpCount: 1 },
+    { model: "engulfing", total: 1, tpCount: 0 },
+    { model: "trendline", total: 0, tpCount: 0 },
+  ]);
+  assert.deepEqual(hourlyOutcomes, [{ hour: 11, total: 15, tpCount: 9 }]);
+});
+
+test("Стратегии и часы одинаково учитывают отметки, исключения и стоп в прибыли", () => {
+  const manual = { ...trade({ openedHourUtc: 8, closeReason: "manual", resultR: 0.5 }), model: "trendline" as const };
+  const insights = computeTradeInsights([
+    manual, { ...manual, intuitiveOutcome: "tp" }, { ...manual, intuitiveOutcome: "sl" },
+    { ...manual, closeReason: "tp", statsExcluded: true },
+    { ...manual, closeReason: "tp", resultR: null },
+    { ...manual, closeReason: "sl", slPrice: 105 },
+  ], TZ);
+  assert.deepEqual(insights.strategyOutcomes[3], { model: "trendline", total: 3, tpCount: 2 });
+  assert.deepEqual(insights.hourlyOutcomes, [{ hour: 11, total: 3, tpCount: 2 }]);
 });
