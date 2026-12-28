@@ -1,3 +1,4 @@
+import type { EntryAssessment } from "../risk/entryAssessment.js";
 import type { Guide } from "../../../shared/preparation.js";
 import {
   boolean,
@@ -145,6 +146,7 @@ export const trades = pgTable("trades", {
   resultPct: numeric("result_pct", { precision: 10, scale: 4 }),
   mfePrice: numeric("mfe_price", { precision: 20, scale: 8 }),
   beCrossed: boolean("be_crossed").notNull().default(false),
+  entryAssessment: jsonb("entry_assessment").$type<EntryAssessment>(),
   bingxOrderIds: jsonb("bingx_order_ids"),
   signals: jsonb("signals"),
 });

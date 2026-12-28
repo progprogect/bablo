@@ -315,7 +315,7 @@ journal_answers — ответ на пункт: entry_id, item_id, значен�
 POST /api/auth/pin              — вход по PIN → сессионная кука
 GET  /api/dashboard             — баланс, активы, активная сделка, внешние позиции BingX, уведомления дня (risk_state/блокировки — этап 3)
 GET  /api/price/:symbol         — текущая цена символа (REST по действию, без поллинга)
-POST /api/trades                — открыть { symbol, side, quantity, slPrice } → market + SL
+POST /api/trades                — открыть { symbol, side, quantity, slPrice, assessment } → market + SL
                   + автоматический тейк (AUTO_TP_PRESET: шорт 2R, лонг 1R), best-effort:
                   при неудаче тейка сделка открыта, в ответе tpWarning
 GET  /api/trades/active         — активная сделка + живые данные позиции (ликвидация, PnL)
@@ -496,3 +496,13 @@ GET /api/preparation/images/:id возвращает изображение. К�
 проверяет границы диапазонов и допустимые стили. Если spans отсутствует,
 просмотр и редактор читают прежнюю разметку с маркерами. При изменении такого
 блока он сохраняется в новом виде. Произвольный HTML в документе не используется.
+
+## Ответы перед открытием позиции
+
+`POST /api/trades` требует assessment. Старым клиентам потребуется обновить страницу.
+Чистый модуль `server/src/risk/entryAssessment.ts` задаёт модели, чек-лист и порог
+допуска для сервера и формы. Миграция 0033 добавляет nullable JSONB
+`trades.entry_assessment`. При создании сделки в него записываются day, model,
+tpPercent, checks, riskUsd (плановый 1R), riskAccepted и outlook. У прежних и
+импортированных сделок поле пустое. `POST /api/pause` с reason=regret создаёт
+двухчасовую паузу и передаёт событие обновления через SSE.

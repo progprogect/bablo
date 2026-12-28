@@ -1,3 +1,4 @@
+import { parseAssessment } from "../risk/entryAssessment.js";
 import { canChangeTp } from "./tpChangeWindow.js";
 import {
   EXCHANGE_ERROR_STATUS,
@@ -112,6 +113,7 @@ async function getActiveAssetOrThrow(symbol: string): Promise<Asset> {
 }
 
 export type OpenTradeInput = {
+  assessment: unknown;
   symbol: string;
   side: TradeSide;
   quantity: number;
@@ -151,6 +153,10 @@ export const AUTO_TP_PRESET: Record<TradeSide, string> = {
  * (позиция уже реальна), об этом явно сообщается вызывающей стороне.
  */
 export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult> {
+  const assessment = parseAssessment(input.assessment);
+  if (!assessment) {
+    throw new TradeError("Обнови страницу и пройди оценку входа. Для продолжения SL должен быть не выше 30%.", 409);
+  }
   if (!(input.quantity > 0)) {
     throw new TradeError("Объём позиции должен быть больше нуля");
   }
@@ -168,7 +174,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
   // параллельно с уже открытой вручную на бирже.
   let entryValidUntil: number;
   try {
-    entryValidUntil = await checkCanOpenTrade(credentials, input.symbol);
+    entryValidUntil = await checkCanOpenTrade(credentials, input.symbol, assessment.day);
   } catch (error) {
     if (error instanceof RiskBlockedError) {
       throw new TradeError(error.message, 409);
@@ -208,7 +214,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
   }
 
   try {
-    await checkVolumeRisk(currentPrice, input.slPrice, input.quantity);
+    await checkVolumeRisk(currentPrice, input.slPrice, input.quantity, assessment.riskUsd);
   } catch (error) {
     if (error instanceof RiskBlockedError) {
       throw new TradeError(error.message);
@@ -302,6 +308,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
 
   try {
     const trade = await createTrade({
+      entryAssessment: assessment,
       symbol: asset.symbol,
       side: input.side,
       quantity: input.quantity,

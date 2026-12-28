@@ -211,6 +211,7 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
 export async function checkCanOpenTrade(
   credentials: BingXCredentials | null,
   symbol: string,
+  assessmentDay: string,
 ): Promise<number> {
   const activeTrade = await getActiveTrade();
   if (activeTrade) {
@@ -238,6 +239,9 @@ export async function checkCanOpenTrade(
   }
 
   const preparation = await readPreparationStatus(settings, now);
+  if (assessmentDay !== preparation.day) {
+    throw new RiskBlockedError("Начался новый торговый день. Оцени вход заново.");
+  }
   if (preparation.required) {
     throw new RiskBlockedError("Сначала пройди подготовку к торговле");
   }
@@ -274,11 +278,11 @@ export async function checkCanOpenTrade(
 export const RISK_SIZE_TOLERANCE_RATIO = 0.08;
 
 /** Бросает RiskBlockedError, если риск сделки выходит за пределы ±допуск от 1R текущего уровня. */
-export async function checkVolumeRisk(currentPrice: number, slPrice: number, quantity: number): Promise<void> {
+export async function checkVolumeRisk(currentPrice: number, slPrice: number, quantity: number, acceptedRiskUsd: number): Promise<void> {
   const [stateRow, levels] = await Promise.all([getOrCreateRiskState(), listRiskLevelDefs()]);
   const levelDef = getLevelDef(levels, stateRow.currentLevel);
-  if (!levelDef) {
-    return;
+  if (!levelDef || levelDef.riskUsd !== acceptedRiskUsd) {
+    throw new RiskBlockedError("Плановый риск изменился. Оцени вход заново.");
   }
 
   const toleranceRatio = riskSizeToleranceRatio(stateRow.currentLevel);

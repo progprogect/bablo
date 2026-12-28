@@ -1,3 +1,4 @@
+import type { EntryAssessment } from "../../risk/entryAssessment.js";
 import { and, count, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { orderIdLookupKeys } from "../../bingx/orderId.js";
 import { getDb } from "../client.js";
@@ -19,6 +20,7 @@ export async function getTradeById(id: number): Promise<Trade | null> {
 }
 
 export type CreateTradeInput = {
+  entryAssessment: EntryAssessment;
   symbol: string;
   side: TradeSide;
   quantity: number;
@@ -34,6 +36,7 @@ export async function createTrade(input: CreateTradeInput): Promise<Trade> {
   const [created] = await db
     .insert(trades)
     .values({
+      entryAssessment: input.entryAssessment,
       symbol: input.symbol,
       side: input.side,
       status: "active",

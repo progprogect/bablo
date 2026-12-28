@@ -4,6 +4,7 @@ import { ApiError, getDashboard, getRiskSnapshot } from "../api/client";
 import { subscribeToEvents } from "../api/sse";
 import type { ActiveTradeView, DashboardResponse } from "../api/types";
 import { AssetTabs } from "../components/AssetTabs";
+import { EntryFlow } from "./dashboard/EntryFlow";
 import { TradeForm } from "./dashboard/TradeForm";
 import { ActiveTradeCard } from "./dashboard/ActiveTradeCard";
 import { ExternalPositionsPanel } from "./dashboard/ExternalPositionsPanel";
@@ -225,49 +226,62 @@ export function Dashboard() {
         <button className="mx-4 py-3 text-accent" onClick={loadDashboard}>Повторить загрузку подготовки</button>
       )}
 
-      {ready && assetSlLocks.length > 0 && (
-        <AssetSlBlockedPanel locks={assetSlLocks} onExpired={loadDashboard} />
-      )}
-
-      {ready && (
-        <>
-          <AssetTabs assets={data.assets} selected={selectedSymbol} onSelect={setSelectedSymbol} />
-          {selectedSymbol && (
-            <TradeForm
-              symbol={selectedSymbol}
-              leverage={data.assets.find((a) => a.symbol === selectedSymbol)?.leverage ?? 1}
-              // Минимум расстояния до стопа у каждого актива свой — в снапшоте риска
-              // он пуст, подставляем из выбранного актива (правка 14.11.2026).
-              levelRiskUsd={data.risk.levelRiskUsd}
-              currentLevel={data.risk.currentLevel}
-              livePrice={livePrices[selectedSymbol]}
-              stopDistance={
-                data.risk.stopDistance
-                  ? {
-                      ...data.risk.stopDistance,
-                      minPct:
-                        data.assets.find((a) => a.symbol === selectedSymbol)?.minStopPct ?? null,
-                    }
-                  : null
-              }
-              blockedReason={selectedAssetSlLock?.reason ?? null}
-              onOpened={(result) => {
-                // Шорт открывается сразу с тейком 2R (08.12.2026): если он не встал,
-                // предупреждение важнее — карточка покажет шаг 2, и надо понимать, почему.
-                setNotice(result.tpWarning ?? result.slWarning);
-                handleTradeUpdated({
-                  ...result.trade,
-                  liquidationPrice: null,
-                  unrealizedProfit: null,
-                  positionFlat: false,
-                });
-              }}
-            />
-          )}
-          {/* Под формой открытия — добровольная пауза (docs/RISK_ENGINE.md, правило #13):
-              выход для сомнения ровно там, где оно возникает. */}
-          {selectedSymbol && <ProtectDepositButton onPaused={loadDashboard} />}
-        </>
+      {ready && preparation && (
+        <EntryFlow
+          key={`${preparation.day}:${data.risk.currentLevel}:${data.risk.levelRiskUsd}`}
+          day={preparation.day}
+          riskUsd={data.risk.levelRiskUsd}
+          onPaused={lock => {
+            setData(current => current && {
+              ...current, risk: { ...current.risk, activeLocks: [...current.risk.activeLocks, lock] },
+            });
+            loadDashboard();
+          }}
+        >
+          {(assessment, cancel) => <>
+            {assetSlLocks.length > 0 && <AssetSlBlockedPanel locks={assetSlLocks} onExpired={loadDashboard} />}
+            <AssetTabs assets={data.assets} selected={selectedSymbol} onSelect={setSelectedSymbol} />
+            {selectedSymbol && (
+              <TradeForm
+                key={selectedSymbol}
+                assessment={assessment}
+                onCancel={cancel}
+                symbol={selectedSymbol}
+                leverage={data.assets.find((a) => a.symbol === selectedSymbol)?.leverage ?? 1}
+                // Минимум расстояния до стопа у каждого актива свой — в снапшоте риска
+                // он пуст, подставляем из выбранного актива (правка 14.11.2026).
+                levelRiskUsd={data.risk.levelRiskUsd}
+                currentLevel={data.risk.currentLevel}
+                livePrice={livePrices[selectedSymbol]}
+                stopDistance={
+                  data.risk.stopDistance
+                    ? {
+                        ...data.risk.stopDistance,
+                        minPct:
+                          data.assets.find((a) => a.symbol === selectedSymbol)?.minStopPct ?? null,
+                      }
+                    : null
+                }
+                blockedReason={selectedAssetSlLock?.reason ?? null}
+                onOpened={(result) => {
+                  // Шорт открывается сразу с тейком 2R (08.12.2026): если он не встал,
+                  // предупреждение важнее — карточка покажет шаг 2, и надо понимать, почему.
+                  setNotice(result.tpWarning ?? result.slWarning);
+                  handleTradeUpdated({
+                    ...result.trade,
+                    liquidationPrice: null,
+                    unrealizedProfit: null,
+                    positionFlat: false,
+                  });
+                }}
+              />
+            )}
+            {/* Под формой открытия — добровольная пауза (docs/RISK_ENGINE.md, правило #13):
+                выход для сомнения ровно там, где оно возникает. */}
+            {selectedSymbol && <ProtectDepositButton onPaused={loadDashboard} />}
+            {!selectedSymbol && <button className="text-sm text-accent" onClick={cancel}>Отмена</button>}
+          </>}
+        </EntryFlow>
       )}
 
       <SelfDayOffButtons onLocked={loadDashboard} />

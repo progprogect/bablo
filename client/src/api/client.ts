@@ -1,3 +1,4 @@
+import type { EntryAssessment } from "../../../server/src/risk/entryAssessment.js";
 import type {
   ActiveTradeView,
   Asset,
@@ -122,10 +123,10 @@ export const refreshBalanceRequest = () =>
  * Добровольная пауза «поберечь депозит» — закрывает открытие сделок на 2 часа
  * (docs/RISK_ENGINE.md, правило #13).
  */
-export const pauseTradingRequest = () =>
+export const pauseTradingRequest = (reason?: "regret") =>
   request<{ type: string; reason: string; until: string }>("/pause", {
     method: "POST",
-    body: JSON.stringify({}),
+    body: JSON.stringify({ reason }),
   });
 
 /** Кнопки главного экрана «Валерьянка» и «Гулять» (docs/RISK_ENGINE.md, правило #25). */
@@ -267,6 +268,7 @@ export const deleteAssetRequest = (id: number) =>
 export const getActiveTrade = () => request<ActiveTradeView | null>("/trades/active");
 
 export const openTradeRequest = (input: {
+  assessment: EntryAssessment;
   symbol: string;
   side: TradeSide;
   quantity: number;

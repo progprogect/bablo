@@ -495,11 +495,11 @@ export function evaluateDailyLimitBlocks(
  */
 export const VOLUNTARY_PAUSE_MINUTES = 120;
 
-export function buildVoluntaryPauseBlock(now: Date): Block {
+export function buildVoluntaryPauseBlock(now: Date, regret = false): Block {
   const hours = VOLUNTARY_PAUSE_MINUTES / 60;
   return {
     type: "voluntary_pause",
-    reason: `Бережём депозит — пауза ${hours} часа`,
+    reason: regret ? "Ты действуешь как профессиональный игрок в покер" : `Бережём депозит — пауза ${hours} часа`,
     until: new Date(now.getTime() + VOLUNTARY_PAUSE_MINUTES * 60_000),
   };
 }

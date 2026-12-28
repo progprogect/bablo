@@ -316,7 +316,7 @@ export async function registerTradeRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  app.post<{ Body: { symbol?: string; side?: string; quantity?: number; slPrice?: number } }>(
+  app.post<{ Body: { symbol?: string; side?: string; quantity?: number; slPrice?: number; assessment?: unknown } }>(
     "/trades",
     async (request, reply) => {
       const { symbol, side, quantity, slPrice } = request.body ?? {};
@@ -327,7 +327,7 @@ export async function registerTradeRoutes(app: FastifyInstance): Promise<void> {
       }
 
       try {
-        const result = await openTrade({ symbol, side, quantity, slPrice });
+        const result = await openTrade({ symbol, side, quantity, slPrice, assessment: request.body.assessment });
         reply.code(201);
         return result;
       } catch (error) {
