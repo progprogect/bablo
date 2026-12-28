@@ -4,7 +4,7 @@ import { getTradeById, updateTrade, type Trade } from "../db/repositories/trades
 import { eventBus, type PriceUpdatedEvent } from "../events/bus.js";
 import type { TradeSide } from "./math.js";
 import { replaceConditionalOrder } from "./orders.js";
-import { decideTrailingSlMove, trailingLadderFor } from "./trailingSl.js";
+import { decideTrailingSlMove, reachedTrigger, trailingLadderFor } from "./trailingSl.js";
 
 /**
  * Вотчер трейлинг-лестницы SL (trades/trailingSl.ts): слушает ту же шину цен, что и
@@ -25,11 +25,22 @@ type WatchContext = {
   ladderTriggers: number[];
   appliedTriggerR: number | null;
   busy: boolean;
+  pendingPrice: number | null;
+  latestPrice: number;
   failedAtMs: number | null;
 };
 
 let context: WatchContext | null = null;
 let listenerAttached = false;
+
+// Смена TP и перенос SL обновляют общий объект bingxOrderIds. Читаем сделку
+// только после завершения предыдущей замены, чтобы не затереть новый ID.
+let orderChanges = Promise.resolve();
+export function serializeOrderChange<T>(change: () => Promise<T>): Promise<T> {
+  const result = orderChanges.then(change);
+  orderChanges = result.then(() => {}, () => {});
+  return result;
+}
 
 /** После сбоя биржи не молотим её на каждом тике — пауза перед повтором. */
 const FAILURE_COOLDOWN_MS = 60_000;
@@ -72,6 +83,8 @@ export function startTrailingSlWatch(trade: Trade): void {
     ladderTriggers: ladder.map((level) => level.triggerR),
     appliedTriggerR: trade.trailSlAppliedR !== null ? Number(trade.trailSlAppliedR) : null,
     busy: false,
+    pendingPrice: null,
+    latestPrice: entryPrice,
     failedAtMs: null,
   };
   console.info(
@@ -83,9 +96,16 @@ export function stopTrailingSlWatch(): void {
   context = null;
 }
 
-async function handlePrice({ symbol, price }: PriceUpdatedEvent): Promise<void> {
+async function handlePrice({ symbol, price: latest }: PriceUpdatedEvent, price = latest): Promise<void> {
   const ctx = context;
-  if (!ctx || ctx.symbol !== symbol || ctx.busy) return;
+  if (!ctx || ctx.symbol !== symbol) return;
+  ctx.latestPrice = latest;
+  if (ctx.busy) {
+    // Во время замены SL цена может коснуться следующей ступени и откатить.
+    const best = ctx.side === "long" ? Math.max : Math.min;
+    ctx.pendingPrice = best(ctx.pendingPrice ?? price, price);
+    return;
+  }
   if (ctx.failedAtMs !== null && Date.now() - ctx.failedAtMs < FAILURE_COOLDOWN_MS) return;
 
   // Дешёвый предфильтр без БД: есть ли вообще непройденный уровень ниже текущего хода.
@@ -94,19 +114,25 @@ async function handlePrice({ symbol, price }: PriceUpdatedEvent): Promise<void> 
       ? (price - ctx.entryPrice) / ctx.riskDistance
       : (ctx.entryPrice - price) / ctx.riskDistance;
   const hasPending = ctx.ladderTriggers.some(
-    (triggerR) =>
-      reachedR >= triggerR && (ctx.appliedTriggerR === null || triggerR > ctx.appliedTriggerR),
+    triggerR => reachedTrigger(reachedR, triggerR, ctx.appliedTriggerR),
   );
   if (!hasPending) return;
 
   ctx.busy = true;
   try {
-    await applyTrailingMove(ctx, price);
+    await serializeOrderChange(async () => {
+      if (context === ctx) await applyTrailingMove(ctx, price);
+    });
   } catch (error) {
     ctx.failedAtMs = Date.now();
     console.error("[trailing] перенос SL не удался:", error instanceof Error ? error.message : error);
   } finally {
     ctx.busy = false;
+    const pending = ctx.pendingPrice;
+    ctx.pendingPrice = null;
+    if (context === ctx && pending !== null) {
+      void handlePrice({ symbol, price: ctx.latestPrice }, pending);
+    }
   }
 }
 
@@ -152,6 +178,11 @@ async function applyTrailingMove(ctx: WatchContext, price: number): Promise<void
     ctx.failedAtMs = Date.now();
     return;
   }
+
+  // Не снимаем действующий стоп, если после быстрого отката новый уже за ценой.
+  if (context !== ctx || (ctx.side === "long"
+    ? ctx.latestPrice <= decision.newSlPrice
+    : ctx.latestPrice >= decision.newSlPrice)) return;
 
   const orderIds = (trade.bingxOrderIds as Record<string, string | number> | null) ?? {};
   const exitSide: OrderSide = trade.side === "long" ? "SELL" : "BUY";

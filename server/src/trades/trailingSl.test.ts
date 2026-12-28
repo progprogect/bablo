@@ -25,29 +25,26 @@ test("trailingLadderFor: лестница у 1/2, 1/3 и 1/4", () => {
   assert.equal(trailingLadderFor(null), null);
 });
 
-// Правило от 14.09.2026 (порог поднят с 1.4R до 1.5R 14.10.2026): тейк 2R, на 1.5R стоп
-// ужимается вдвое (−1R → −0.5R), то есть разворот к стопу стоит половину денег.
-// В безубыток стоп на этой лестнице не уходит.
-test("1/2: до 1.5R — ничего, на 1.5R — стоп на −0.5R (вдвое ближе к входу)", () => {
+test("1/2: до 1.4R — ничего, на 1.4R — стоп на −0.5R (вдвое ближе к входу)", () => {
   const twoR = { ...base, rrPreset: "1/2" };
-  // 1R = 5 → 1.5R = 107.5, цель стопа = 100 − 0.5×5 = 97.5 (исходный был 95).
-  assert.equal(decideTrailingSlMove({ ...twoR, price: 107.4 }).action, "skip");
+  // 1R = 5 → 1.4R = 107, цель стопа = 100 − 0.5×5 = 97.5 (исходный был 95).
+  assert.equal(decideTrailingSlMove({ ...twoR, price: 106.99 }).action, "skip");
 
-  const atLevel = decideTrailingSlMove({ ...twoR, price: 107.5 });
-  assert.deepEqual(atLevel, { action: "move", triggerR: 1.5, slR: -0.5, newSlPrice: 97.5 });
+  const atLevel = decideTrailingSlMove({ ...twoR, price: 107 });
+  assert.deepEqual(atLevel, { action: "move", triggerR: 1.4, slR: -0.5, newSlPrice: 97.5 });
 
   // До следующей ступени повторного переноса нет.
   assert.equal(
-    decideTrailingSlMove({ ...twoR, appliedTriggerR: 1.5, currentSlPrice: 97.5, price: 108.99 }).action,
+    decideTrailingSlMove({ ...twoR, appliedTriggerR: 1.4, currentSlPrice: 97.5, price: 108.99 }).action,
     "skip",
   );
 });
 
-test("1/2 в шорт: стоп ужимается вверх, к входу", () => {
+test("1/2 в шорт: стоп сдвигается вниз, к входу", () => {
   const short = { ...base, rrPreset: "1/2", side: "short" as const, currentSlPrice: 105 };
-  assert.deepEqual(decideTrailingSlMove({ ...short, price: 92.5 }), {
+  assert.deepEqual(decideTrailingSlMove({ ...short, price: 93 }), {
     action: "move",
-    triggerR: 1.5,
+    triggerR: 1.4,
     slR: -0.5,
     newSlPrice: 102.5,
   });
@@ -59,9 +56,9 @@ test("1/2: стоп уже подтянут дальше (ночное прав�
     ...base,
     rrPreset: "1/2",
     currentSlPrice: 105,
-    price: 107.5,
+    price: 107,
   });
-  assert.deepEqual(decision, { action: "settle", triggerR: 1.5 });
+  assert.deepEqual(decision, { action: "settle", triggerR: 1.4 });
 });
 
 test("1/2 с частичной фиксацией — лестница не применяется", () => {
@@ -69,7 +66,7 @@ test("1/2 с частичной фиксацией — лестница не п�
     ...base,
     rrPreset: "1/2",
     partialTpPrice: 105,
-    price: 107.5,
+    price: 107,
   });
   assert.equal(decision.action, "skip");
 });
@@ -212,4 +209,15 @@ test("1/2: на 1.8R стоп на +1R, включая скачок через �
   assert.equal(decideTrailingSlMove({ ...trade, currentSlPrice: 106 }).action, "settle");
   assert.equal(decideTrailingSlMove({ ...trade, appliedTriggerR: 1.8 }).action, "skip");
   assert.equal(decideTrailingSlMove({ ...trade, partialTpPrice: 108 }).action, "skip");
+});
+
+test("2R: точная граница дробной цены, рывок до 1.9R и смена цели", () => {
+  const trade = { ...base, rrPreset: "1/2", appliedTriggerR: 1.4, currentSlPrice: 97.5 };
+  for (const price of [109, 109.5]) {
+    assert.deepEqual(decideTrailingSlMove({ ...trade, price }), {
+      action: "move", triggerR: 1.8, slR: 1, newSlPrice: 105,
+    });
+  }
+  assert.equal(decideTrailingSlMove({ ...trade, price: 109.5, rrPreset: "1/1.9" }).action, "skip");
+  assert.equal(decideTrailingSlMove({ ...trade, price: 100.18, riskUsd: 1 }).action, "move");
 });

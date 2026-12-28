@@ -28,7 +28,7 @@ const PARTIAL_TP_MAX_RATIO = 3;
  * TP_CHANGE_PRESETS (просьба пользователя от 08.12.2026: «Поменять TP на 3R» и «на 1R»
  * рядом с автоматическими 2R у шорта).
  */
-const TP_CHANGE_PRESETS = ["1/1", "1/2", "1/3"];
+const TP_CHANGE_PRESETS = ["1/1", "1/1.9", "1/2", "1/3"];
 
 /** "1/2" → 2, "1/1.5" → 1.5. Держим в синхроне с server/src/trades/math.ts. */
 function parseRRRatio(preset: string): number | null {
@@ -357,7 +357,7 @@ export function ActiveTradeCard({
           </button>
         )}
         {showTpPresets && tpPresetOptions.length > 0 && confirmingAction === null && (
-          <span className="ml-auto flex items-center gap-1.5 text-xs">
+          <span className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs">
             <span className="tabular-nums text-slate-500" aria-label={`До конца смены тейка ${countdown}`}>
               {countdown}
             </span>
@@ -369,7 +369,7 @@ export function ActiveTradeCard({
                   type="button"
                   disabled={changingPreset !== null || isClosing}
                   onClick={() => handleChangeTpPreset(preset)}
-                  className="rounded-full border border-line px-2.5 py-1 font-medium text-accent disabled:opacity-50"
+                  className="rounded-full border border-line px-2 py-1 font-medium text-accent disabled:opacity-50"
                 >
                   {changingPreset === preset
                     ? "…"

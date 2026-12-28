@@ -20,7 +20,7 @@ export type TrailingLevel = { triggerR: number; slR: number };
 
 const TRAILING_LADDERS: Record<string, TrailingLevel[]> = {
   "1/2": [
-    { triggerR: 1.5, slR: -0.5 },
+    { triggerR: 1.4, slR: -0.5 },
     { triggerR: 1.8, slR: 1 },
   ],
   "1/3": [
@@ -39,6 +39,10 @@ const TRAILING_LADDERS: Record<string, TrailingLevel[]> = {
 export function trailingLadderFor(rrPreset: string | null): TrailingLevel[] | null {
   if (!rrPreset) return null;
   return TRAILING_LADDERS[rrPreset] ?? null;
+}
+
+export function reachedTrigger(reachedR: number, triggerR: number, applied: number | null): boolean {
+  return reachedR + 1e-10 >= triggerR && (applied === null || triggerR > applied);
 }
 
 export type TrailingDecision =
@@ -87,11 +91,7 @@ export function decideTrailingSlMove(input: {
   // Наивысший достигнутый уровень, который ещё не применялся: при резком движении цена
   // может проскочить несколько ступеней — двигаем сразу на верхнюю.
   const level = ladder
-    .filter(
-      (candidate) =>
-        reachedR + 1e-10 >= candidate.triggerR &&
-        (input.appliedTriggerR === null || candidate.triggerR > input.appliedTriggerR),
-    )
+    .filter(level => reachedTrigger(reachedR, level.triggerR, input.appliedTriggerR))
     .at(-1);
   if (!level) return { action: "skip", reason: "уровень не достигнут" };
 

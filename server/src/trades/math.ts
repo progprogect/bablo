@@ -82,6 +82,15 @@ export function computeTakeProfitPrice(
   return side === "long" ? entryPrice + rewardDistance : entryPrice - rewardDistance;
 }
 
+/** При смене цели подтянутый SL не меняет единицу R. Старые сделки могут быть без riskUsd. */
+export function computeReplacementTp(
+  entry: number, sl: number, side: TradeSide, ratio: number, riskUsd: number, quantity: number,
+): number {
+  if (!(riskUsd > 0 && quantity > 0)) return computeTakeProfitPrice(entry, sl, side, ratio);
+  const distance = (riskUsd / quantity) * ratio;
+  return side === "long" ? entry + distance : entry - distance;
+}
+
 /** SL для лонга должен быть ниже входа, для шорта — выше. */
 export function isValidStopLoss(entryPrice: number, slPrice: number, side: TradeSide): boolean {
   return side === "long" ? slPrice < entryPrice : slPrice > entryPrice;
