@@ -412,7 +412,7 @@ export const getMonthTrades = (year: number, month: number) =>
 
 export type AdminLocks = {
   tzOffsetMinutes: number;
-  items: { key: string; reason: string; symbol?: string; until: string; expires: string }[];
+  items: { key: string; dismissible?: boolean; reason: string; symbol?: string; until: string; expires: string }[];
 };
 
 export const getAdminLocks = () => request<AdminLocks>("/admin/locks", { cache: "no-store" });

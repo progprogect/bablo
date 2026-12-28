@@ -140,6 +140,11 @@ export function BlockRulesCard() {
         </p>
       </div>
 
+      <p className="text-xs text-slate-600">
+        Интуитивное вмешательство — закрытие вручную или на бирже мимо SL/TP приложения.
+        Торговля закрывается до конца текущего и на весь следующий торговый день без возможности досрочного снятия.
+      </p>
+
       {week.map(({ day, rows, hint }) => (
         <div key={day} className="flex flex-col gap-1">
           <p className="text-xs text-slate-500">{day}</p>

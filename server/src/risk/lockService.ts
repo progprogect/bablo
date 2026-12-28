@@ -44,7 +44,8 @@ export async function adminLocks() {
   const { active, settings } = await resolveLocks();
   return {
     tzOffsetMinutes: settings.tzOffsetMinutes,
-    items: active.map(({ key, expires, lock }) => ({
+    items: active.map(({ key, expires, lock, dismissible }) => ({
+      dismissible,
       key, reason: lock.reason, symbol: lock.symbol,
       until: lock.until.toISOString(), expires: expires.toISOString(),
     })),
@@ -54,6 +55,6 @@ export async function adminLocks() {
 export async function dismissLock(key: string) {
   const { active } = await resolveLocks();
   const match = active.find(item => item.key === key);
-  if (!match || match.expires.getTime() <= Date.now()) return false;
+  if (!match?.dismissible || match.expires.getTime() <= Date.now()) return false;
   return insertLockException(key, match.lock.reason, match.expires);
 }

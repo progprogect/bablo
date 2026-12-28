@@ -30,7 +30,7 @@ export function identifyLock(lock: LockSource, now: Date, clock: ExceptionClock,
       break;
   }
   const key = JSON.stringify([day, type, symbol ?? null, until.toISOString(), source]);
-  return { key, expires, lock };
+  return { key, expires, lock, dismissible: type !== "intuitive_intervention" };
 }
 
 export function remainingLocks(
@@ -39,5 +39,5 @@ export function remainingLocks(
   now: Date,
 ) {
   const skipped = new Set(exceptions.filter(e => e.expires > now).map(e => e.key));
-  return locks.filter(item => item.expires > now && !skipped.has(item.key));
+  return locks.filter(item => item.expires > now && (!item.dismissible || !skipped.has(item.key)));
 }

@@ -37,7 +37,7 @@ import {
   resyncTradingDayRisk,
   RiskBlockedError,
 } from "../risk/service.js";
-import { isTpRatioAllowed, MAX_RR_AFTER_STOP } from "../risk/limits.js";
+import { buildInterventionBlock, isInterventionClose, isTpRatioAllowed, MAX_RR_AFTER_STOP } from "../risk/limits.js";
 import {
   checkStopDistance,
   stopDistanceLimitsFrom,
@@ -604,13 +604,17 @@ export async function finalizeTradeClose(
   }
 
   const closedAt = new Date();
+  const intervention = isInterventionClose(input.closeReason)
+    ? buildInterventionBlock(closedAt, await getRiskSettings())
+    : null;
   const updated = await closeTradeIfActive(tradeId, {
+    intervention,
     closedAt,
     closeReason: input.closeReason,
     closePrice: input.closePrice,
     resultR,
     resultPct,
-  }).catch(() => null);
+  });
   if (!updated) {
     // Сделку уже закрыл другой путь (гонка ручного закрытия и авто-детекта) — статистику
     // риск-движка трогать повторно не нужно, она уже учтена тем, кто выиграл гонку.

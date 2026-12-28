@@ -39,7 +39,9 @@ export function LockCountdown({ until, onExpired }: { until: string; onExpired: 
 export function BlockedPanel({ lock, onExpired }: { lock: RiskLock; onExpired: () => void }) {
   return (
     <div className="mx-4 flex flex-col items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
-      <p className="text-sm text-amber-700">{lock.reason}</p>
+      <p className="text-sm text-amber-700">
+        {lock.type === "intuitive_intervention" ? <strong>{lock.reason}</strong> : lock.reason}
+      </p>
       <LockCountdown until={lock.until} onExpired={onExpired} />
     </div>
   );

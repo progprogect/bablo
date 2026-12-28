@@ -68,10 +68,14 @@ export function LockSection() {
         <div key={item.key} className="mt-3 border-t border-line pt-3">
           <p className="text-sm text-ink">{item.symbol && item.symbol + " · "}{item.reason}</p>
           <p className="mt-1 text-xs text-slate-500">До {format(item.until)} по времени плана</p>
-          <button type="button" disabled={busy} onClick={() => dismiss(item)}
-            className="mt-1 py-2 text-sm font-medium text-red-600 disabled:opacity-50">
-            Снять на сегодня
-          </button>
+          {item.dismissible === false ? (
+            <p className="mt-1 text-xs text-slate-500">Досрочно снять нельзя</p>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => dismiss(item)}
+              className="mt-1 py-2 text-sm font-medium text-red-600 disabled:opacity-50">
+              Снять на сегодня
+            </button>
+          )}
         </div>
       ))}
       <button type="button" disabled={busy} onClick={() => { setError(""); void load(); }}

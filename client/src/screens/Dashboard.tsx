@@ -154,8 +154,9 @@ export function Dashboard() {
   const preparation = data.risk.preparation;
   const entryAvailable = showEntryArea && !isBlocked;
   const ready = entryAvailable && preparation && !preparation.required && Date.parse(preparation.resetAt) > Date.now();
-  const effective = showEntryArea ? pickEffectiveLock(data.risk.activeLocks) : null;
-  const dayClosed = showEntryArea && data.risk.activeLocks.some(lock => TRADE_DAY_LOCKS.has(lock.type));
+  const intervention = data.risk.activeLocks.find(lock => lock.type === "intuitive_intervention");
+  const effective = intervention ?? (showEntryArea ? pickEffectiveLock(data.risk.activeLocks) : null);
+  const dayClosed = !!intervention || (showEntryArea && data.risk.activeLocks.some(lock => TRADE_DAY_LOCKS.has(lock.type)));
   const notices = dayClosed ? [] : data.notices ?? [];
   const dayOff = data.risk.activeLocks.find(lock => lock.type === "weekday_day_off");
   // Не теряем причину и срок более длинной блокировки или таймер при отсутствии уведомления.

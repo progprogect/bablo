@@ -3,6 +3,7 @@ import { getLocalHour, getNextResetAt } from "./tradingDay.js";
 
 export type BlockType =
   | "cooldown"
+  | "intuitive_intervention"
   /**
    * Ручная блокировка торговли (risk/manualBlocks.ts): закрытый час суток или
    * запланированное окно. Единственный тип, который НЕ хранится в risk_locks: часы
@@ -65,6 +66,23 @@ export type Block = {
   /** Только для asset_sl_today — символ, по которому сегодня уже был стоп. */
   symbol?: string;
 };
+
+// Только при переходе active → closed. Разметка истории и финансовый итог не влияют.
+export function isInterventionClose(reason: string): boolean {
+  return reason === "manual" || reason === "external";
+}
+
+export function buildInterventionBlock(
+  closedAt: Date,
+  { resetHour, tzOffsetMinutes }: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+): Block {
+  const tomorrow = getNextResetAt(closedAt, resetHour, tzOffsetMinutes);
+  return {
+    type: "intuitive_intervention",
+    reason: "Интуитивное вмешательство не даёт преимуществ на дистанции, а наоборот приводит к тильту и дополнительным убыткам.",
+    until: getNextResetAt(tomorrow, resetHour, tzOffsetMinutes),
+  };
+}
 
 export function isGlobalBlock(block: { type: string }): boolean {
   return block.type !== "asset_sl_today";

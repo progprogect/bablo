@@ -2,7 +2,8 @@ import type { EntryAssessment } from "../../risk/entryAssessment.js";
 import { and, count, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { orderIdLookupKeys } from "../../bingx/orderId.js";
 import { getDb } from "../client.js";
-import { trades } from "../schema.js";
+import { riskLocks, trades } from "../schema.js";
+import type { Block } from "../../risk/limits.js";
 import type { TradeSide } from "../../trades/math.js";
 
 export type Trade = typeof trades.$inferSelect;
@@ -219,6 +220,7 @@ export async function updateTrade(id: number, input: UpdateTradeInput): Promise<
 }
 
 export type CloseTradeInput = {
+  intervention: Block | null;
   closedAt: Date;
   closeReason: string;
   closePrice: number;
@@ -234,20 +236,25 @@ export type CloseTradeInput = {
  * по ней трогать повторно не нужно.
  */
 export async function closeTradeIfActive(id: number, input: CloseTradeInput): Promise<Trade | null> {
-  const db = getDb();
-  const [updated] = await db
-    .update(trades)
-    .set({
-      status: "closed",
-      closedAt: input.closedAt,
-      closeReason: input.closeReason,
-      closePrice: String(input.closePrice),
-      resultR: String(input.resultR),
-      resultPct: String(input.resultPct),
-    })
-    .where(and(eq(trades.id, id), eq(trades.status, "active")))
-    .returning();
-  return updated ?? null;
+  // Вмешательство и закрытие видны одновременно, даже если пересчёт лимитов упадёт.
+  return getDb().transaction(async (tx) => {
+    const [updated] = await tx
+      .update(trades)
+      .set({
+        status: "closed",
+        closedAt: input.closedAt,
+        closeReason: input.closeReason,
+        closePrice: String(input.closePrice),
+        resultR: String(input.resultR),
+        resultPct: String(input.resultPct),
+      })
+      .where(and(eq(trades.id, id), eq(trades.status, "active")))
+      .returning();
+    if (updated && input.intervention) {
+      await tx.insert(riskLocks).values(input.intervention);
+    }
+    return updated ?? null;
+  });
 }
 
 /**
