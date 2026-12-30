@@ -23,11 +23,9 @@ export type OutcomeDay = {
  *   Смысл: длинная серия прибыли расслабляет не хуже серии убытков; пауза на пике —
  *   дёшево купленная дисциплина.
  *
- * - **Правило #21 «стопы на стыке дней»**: КРАЙНЯЯ сделка предыдущего торгового дня и
- *   ПЕРВАЯ сделка текущего — обе закрыты стопом. «Предыдущий день» — последний день, в
- *   котором вообще были закрытые сделки, а не календарный вчера: выходные и паузы между
- *   ними картину не меняют. Исход краевых сделок берётся строго: безубыток или ручное
- *   закрытие на краю — не стоп, правило не срабатывает.
+ * - **Правило #21 «стопы на стыке дней»**: последняя сделка вчера и первая сегодня
+ *   закрыты стопом. Даты торговых дней должны идти подряд. Любой день без закрытых
+ *   сделок, включая выходной, прерывает серию.
  *   Смысл: закончить день стопом и начать следующий со стопа — признак, что рынок
  *   не читается; продолжать в тот же день не стоит.
  *
@@ -124,23 +122,22 @@ export function takeStreakTriggerDays(
   return triggers;
 }
 
-/**
- * Правило #21: сработало ли «стопы на стыке дней» СЕГОДНЯ. Триггер всегда привязан к
- * текущему дню: прошлые стыки уже отжили свои блокировки, пересчитывать их незачем.
- */
+/** При пересчёте в назначенный выходной сохраняем исходную дату срабатывания. */
 export function computeEdgeStopsTrigger(
   days: OutcomeDay[],
   todayKey: string,
   sinceDayKey: string = STREAK_RULES_SINCE_DAY,
 ): StreakTrigger {
-  return edgeStopsTriggerDays(days, sinceDayKey).includes(todayKey) ? { dayKey: todayKey } : null;
+  const triggers = edgeStopsTriggerDays(days, sinceDayKey);
+  if (triggers.includes(todayKey)) return { dayKey: todayKey };
+  const last = triggers.at(-1);
+  if (last && getNextDayKey(last) === todayKey && !dayOffWouldBeThursday(last)) {
+    return { dayKey: last };
+  }
+  return null;
 }
 
-/**
- * ВСЕ дни, в которые сработало правило #21, по возрастанию: день открылся стопом, а
- * предыдущий день СО СДЕЛКАМИ стопом закрылся. Блокировке интересен только сегодняшний
- * (прошлые стыки отжили свои сроки), календарю — все.
- */
+/** Даты срабатывания правила #21 для блокировок и календаря. */
 export function edgeStopsTriggerDays(
   days: OutcomeDay[],
   sinceDayKey: string = STREAK_RULES_SINCE_DAY,
@@ -150,10 +147,9 @@ export function edgeStopsTriggerDays(
   for (let index = 1; index < visible.length; index += 1) {
     const today = visible[index]!;
     if (today.outcomes[0] !== "sl") continue;
-    // Предыдущий день С СДЕЛКАМИ: toOutcomeDays не создаёт пустых дней, поэтому это
-    // просто предыдущий элемент списка. День до включения правила «предыдущим» не
-    // считается — серия не может начаться раньше самого правила.
+    // В истории нет пустых дней, поэтому соседние записи могут разделять выходные.
     const previous = visible[index - 1]!;
+    if (getNextDayKey(previous.dayKey) !== today.dayKey) continue;
     if (previous.outcomes.length === 0) continue;
     if (previous.outcomes[previous.outcomes.length - 1] !== "sl") continue;
     triggers.push(today.dayKey);

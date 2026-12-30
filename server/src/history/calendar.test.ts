@@ -191,6 +191,18 @@ test("календарь: выходной за серию стопов виде
   assert.equal(dayOf(days, 8)?.r, -1);
 });
 
+test("календарь: пятница разрывает серию, суббота и воскресенье могут начать новую", () => {
+  const trades = [
+    trade({ day: "2026-12-03", resultR: -1 }),
+    trade({ day: "2026-12-05", resultR: -1 }),
+  ];
+  const days = calendar(trades);
+  assert.equal(dayOf(days, 4)?.dayOff, true);
+  assert.equal(dayOf(days, 6)?.dayOff, false);
+  trades.push(trade({ day: "2026-12-06", resultR: -1 }));
+  assert.equal(dayOf(calendar(trades), 7)?.dayOff, true);
+});
+
 test("календарь: выходной за серию не назначается на четверг", () => {
   // Та же серия, сдвинутая на день: срабатывание 09.12 (ср) — выходной пришёлся бы на
   // четверг 10.12, а четверг торгуем всегда (просьба от 03.12.2026).
