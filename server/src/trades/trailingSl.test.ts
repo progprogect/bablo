@@ -232,5 +232,24 @@ test("Дробная граница 1.85R и точность цены стоп-
   assert.equal(limitStopPrice(100.049999999, 2, "short", 101, 99), 100.05);
   assert.equal(limitStopPrice(100.049999999, 2, "long", 100.05, 101), null);
   assert.equal(limitStopPrice(100.049999999, 2, "short", 101, 100.05), null);
-  for (const preset of ["1/3", "1/4"]) assert.equal(trailingOrderType(preset), "STOP_MARKET");
+  assert.equal(trailingOrderType("1/4"), "STOP_MARKET");
+});
+
+test("Полный тейк 3R: стоп-лимит на вход и +1R в обе стороны, включая скачок через 1.9R", () => {
+  assert.equal(trailingOrderType("1/3"), "STOP");
+  for (const side of ["long", "short"] as const) {
+    const sign = side === "long" ? 1 : -1;
+    const at = (r: number) => base.entryPrice + sign * 5 * r;
+    const trade = { ...base, side, currentSlPrice: at(-1) };
+    const afterFirst = { ...trade, currentSlPrice: at(0), appliedTriggerR: 1.9 };
+    assert.equal(decideTrailingSlMove({ ...trade, price: at(1.899) }).action, "skip");
+    assert.deepEqual(decideTrailingSlMove({ ...trade, price: at(1.9) }),
+      { action: "move", triggerR: 1.9, slR: 0, newSlPrice: at(0) });
+    assert.equal(decideTrailingSlMove({ ...afterFirst, price: at(2.249) }).action, "skip");
+    for (const state of [trade, afterFirst]) {
+      assert.deepEqual(decideTrailingSlMove({ ...state, price: at(2.25) }),
+        { action: "move", triggerR: 2.25, slR: 1, newSlPrice: at(1) });
+    }
+    assert.equal(decideTrailingSlMove({ ...trade, price: at(2.25), partialTpPrice: at(1) }).action, "skip");
+  }
 });

@@ -18,14 +18,14 @@ import type { TradeSide } from "./math.js";
  */
 export type TrailingLevel = { triggerR: number; slR: number };
 
-const LIMIT_STEPS: TrailingLevel[] = [
+const STEPS_1_9_AND_2R: TrailingLevel[] = [
   { triggerR: 1.4, slR: -0.5 },
   { triggerR: 1.85, slR: 0.5 },
 ];
 
 const TRAILING_LADDERS: Record<string, TrailingLevel[]> = {
-  "1/1.9": LIMIT_STEPS,
-  "1/2": LIMIT_STEPS,
+  "1/1.9": STEPS_1_9_AND_2R,
+  "1/2": STEPS_1_9_AND_2R,
   "1/3": [
     { triggerR: 1.9, slR: 0 },
     { triggerR: 2.25, slR: 1 },
@@ -45,7 +45,7 @@ export function trailingLadderFor(rrPreset: string | null): TrailingLevel[] | nu
 }
 
 export function trailingOrderType(preset: string | null): "STOP" | "STOP_MARKET" {
-  return trailingLadderFor(preset) === LIMIT_STEPS ? "STOP" : "STOP_MARKET";
+  return preset === "1/1.9" || preset === "1/2" || preset === "1/3" ? "STOP" : "STOP_MARKET";
 }
 
 // При округлении нельзя ослабить уже действующий стоп или поставить его за текущей ценой.
