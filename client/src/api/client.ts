@@ -120,7 +120,7 @@ export const refreshBalanceRequest = () =>
   }>("/admin/refresh-balance", { method: "POST", body: JSON.stringify({}) });
 
 /**
- * Добровольная пауза «поберечь депозит» — закрывает открытие сделок на 2 часа
+ * Добровольная пауза на 2 часа или на 15 минут при выборе «Я уже сожалею»
  * (docs/RISK_ENGINE.md, правило #13).
  */
 export const pauseTradingRequest = (reason?: "regret") =>

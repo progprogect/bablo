@@ -380,7 +380,7 @@ POST /api/withdrawals/check-bingx — разовая сверка с истор�
                                    КОШЕЛЬКА: у торгового ключа может не быть прав, тогда
                                    ошибка возвращается текстом и остаётся ручной путь)
 POST /api/pause                 — добровольная пауза «поберечь депозит»: лок
-                                   voluntary_pause в risk_locks на 2 часа
+                                   voluntary_pause в risk_locks на 2 часа или 15 минут при reason=regret
                                    (docs/RISK_ENGINE.md, правило #13)
 POST /api/pause/day             — { kind: "valerian" | "walk" }: кнопки «Валерьянка» и
                                    «Гулять» на главном экране, лок valerian / walk в
@@ -516,12 +516,12 @@ GET /api/preparation/images/:id возвращает изображение. К�
 ## Ответы перед открытием позиции
 
 `POST /api/trades` требует assessment. Старым клиентам потребуется обновить страницу.
-Чистый модуль `server/src/risk/entryAssessment.ts` задаёт модели, чек-лист и порог
+Чистый модуль `server/src/risk/entryAssessment.ts` задаёт модели, три обязательные отметки и порог
 допуска для сервера и формы. Миграция 0033 добавляет nullable JSONB
 `trades.entry_assessment`. При создании сделки в него записываются day, model,
 tpPercent, checks, riskUsd (плановый 1R), riskAccepted и outlook. У прежних и
 импортированных сделок поле пустое. `POST /api/pause` с reason=regret создаёт
-двухчасовую паузу и передаёт событие обновления через SSE.
+паузу на 15 минут и передаёт событие обновления через SSE.
 
 ## Условный вторник
 

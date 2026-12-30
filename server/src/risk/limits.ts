@@ -1,3 +1,4 @@
+import { REGRET_PAUSE_MINUTES } from "./entryAssessment.js";
 import type { TradeOutcome } from "../history/outcome.js";
 import { getLocalHour, getNextResetAt, getTradingDayKey } from "./tradingDay.js";
 
@@ -555,11 +556,12 @@ export function evaluateDailyLimitBlocks(
 export const VOLUNTARY_PAUSE_MINUTES = 120;
 
 export function buildVoluntaryPauseBlock(now: Date, regret = false): Block {
+  const minutes = regret ? REGRET_PAUSE_MINUTES : VOLUNTARY_PAUSE_MINUTES;
   const hours = VOLUNTARY_PAUSE_MINUTES / 60;
   return {
     type: "voluntary_pause",
     reason: regret ? "Ты действуешь как профессиональный игрок в покер" : `Бережём депозит — пауза ${hours} часа`,
-    until: new Date(now.getTime() + VOLUNTARY_PAUSE_MINUTES * 60_000),
+    until: new Date(now.getTime() + minutes * 60_000),
   };
 }
 

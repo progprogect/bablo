@@ -156,7 +156,7 @@ export const AUTO_TP_PRESET: Record<TradeSide, string> = {
 export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult> {
   const assessment = parseAssessment(input.assessment);
   if (!assessment) {
-    throw new TradeError("Обнови страницу и пройди оценку входа. Для продолжения SL должен быть не выше 30%.", 409);
+    throw new TradeError("Пройди оценку входа заново. Выбери модель, отметь все три пункта и проверь, что SL не выше 30%.", 409);
   }
   if (!(input.quantity > 0)) {
     throw new TradeError("Объём позиции должен быть больше нуля");

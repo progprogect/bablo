@@ -5,7 +5,7 @@ import { getRiskSettings } from "../db/repositories/settings.js";
 import { buildSelfDayOffBlock, buildVoluntaryPauseBlock, type SelfDayOffKind } from "../risk/limits.js";
 import { requireAuth } from "./plugins/auth-guard.js";
 
-/** Добровольная двухчасовая пауза из формы входа или оценки сетапа (правило #13). */
+/** Добровольная пауза из формы входа или оценки сетапа (правило #13). */
 export async function registerPauseRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Body: { reason?: string } }>("/pause", { preHandler: requireAuth }, async (request) => {
     const now = new Date();

@@ -7,7 +7,7 @@ export const entryModels = {
 } as const;
 
 export const entryChecks = {
-  impulseCandles: "Импульсные свечи в начале импульса",
+  impulseCandles: "Сильные свечи в начале импульса",
   pullback: "Откуп на откате свечами без мелких фитилей",
   noImbalance: "Под ОБ нет дисбаланса",
 } as const;
@@ -22,8 +22,11 @@ export type EntryAssessment = {
   outlook: "scenario";
 };
 
-export function allowsEntry(tpPercent: number): boolean {
-  return Number.isInteger(tpPercent) && tpPercent >= 70 && tpPercent <= 100 && tpPercent % 10 === 0;
+export const REGRET_PAUSE_MINUTES = 15;
+
+export function allowsEntry(tpPercent: number, checks: EntryAssessment["checks"]): boolean {
+  return checks?.impulseCandles === true && checks.pullback === true && checks.noImbalance === true &&
+    Number.isInteger(tpPercent) && tpPercent >= 70 && tpPercent <= 100 && tpPercent % 10 === 0;
 }
 
 // В БД попадают только проверенные поля. SL всегда равен 100 − TP.
@@ -31,10 +34,8 @@ export function parseAssessment(value: unknown): EntryAssessment | null {
   if (!value || typeof value !== "object") return null;
   const { day, model, tpPercent, checks, riskUsd, riskAccepted, outlook } = value as EntryAssessment;
   if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-      typeof model !== "string" || !Object.hasOwn(entryModels, model) || !allowsEntry(tpPercent) ||
-      !Number.isFinite(riskUsd) || riskUsd <= 0 || riskAccepted !== true || outlook !== "scenario" ||
-      !checks || typeof checks.impulseCandles !== "boolean" ||
-      typeof checks.pullback !== "boolean" || typeof checks.noImbalance !== "boolean") return null;
+      typeof model !== "string" || !Object.hasOwn(entryModels, model) || !allowsEntry(tpPercent, checks) ||
+      !Number.isFinite(riskUsd) || riskUsd <= 0 || riskAccepted !== true || outlook !== "scenario") return null;
   const { impulseCandles, pullback, noImbalance } = checks;
   return { day, model, tpPercent, riskUsd, riskAccepted, outlook, checks: { impulseCandles, pullback, noImbalance } };
 }

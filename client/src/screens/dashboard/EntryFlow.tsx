@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, pauseTradingRequest } from "../../api/client";
 import type { RiskLock } from "../../api/types";
-import { allowsEntry, entryChecks, entryModels, type EntryAssessment } from "../../../../server/src/risk/entryAssessment";
+import { allowsEntry, entryChecks, entryModels, REGRET_PAUSE_MINUTES, type EntryAssessment } from "../../../../server/src/risk/entryAssessment";
 
 const emptyChecks = { impulseCandles: false, pullback: false, noImbalance: false };
 const choice = "rounded-2xl border border-line bg-card px-3 py-4 text-sm font-medium text-ink shadow-sm active:bg-accent/10";
@@ -20,7 +20,7 @@ function Probability({ tp, change }: { tp: number; change: (value: number) => vo
         <div className="absolute inset-x-0 h-2 rounded-full bg-gradient-to-r from-red-400 via-slate-200 to-emerald-500" />
         <div className="absolute h-6 w-6 -translate-x-1/2 rounded-full border-[3px] border-accent bg-white shadow-sm"
           style={{ left: tp + "%" }} />
-        <input type="range" min={0} max={100} step={10} value={tp}
+        <input type="range" dir="ltr" min={0} max={100} step={10} value={tp}
           aria-label="Вероятность TP" aria-valuetext={`TP ${tp}%, SL ${sl}%`}
           onChange={event => change(event.currentTarget.valueAsNumber)}
           className="absolute -left-2 h-11 w-[calc(100%+1rem)] cursor-pointer opacity-0" />
@@ -46,7 +46,8 @@ export function EntryFlow({ day, riskUsd, onPaused, children }: Props) {
   useLayoutEffect(() => {
     panel.current?.scrollIntoView({ block: "nearest" });
   }, [step]);
-  const [model, setModel] = useState<keyof typeof entryModels>("impulse");
+  const [model, setModel] = useState<keyof typeof entryModels | null>(null);
+  const [accepted, setAccepted] = useState(false);
   const [tp, setTp] = useState(50);
   const [checks, setChecks] = useState<EntryAssessment["checks"]>(emptyChecks);
   const [pausing, setPausing] = useState(false);
@@ -54,6 +55,8 @@ export function EntryFlow({ day, riskUsd, onPaused, children }: Props) {
 
   function reset() {
     setStep(1);
+    setModel(null);
+    setAccepted(false);
     setTp(50);
     setChecks(emptyChecks);
     setError("");
@@ -73,18 +76,20 @@ export function EntryFlow({ day, riskUsd, onPaused, children }: Props) {
   return <>
     <div ref={panel} className="mx-4 flex scroll-my-3 flex-col gap-3">
       <div className="mb-1 flex gap-1.5" role="progressbar" aria-label="Оценка входа"
-        aria-valuemin={1} aria-valuemax={5} aria-valuenow={step}>
-        {[1, 2, 3, 4, 5].map(n => <span key={n} className={"h-1 flex-1 rounded-full " +
+        aria-valuemin={1} aria-valuemax={3} aria-valuenow={step}>
+        {[1, 2, 3].map(n => <span key={n} className={"h-1 flex-1 rounded-full " +
           (n <= step ? "bg-accent" : "bg-slate-200")} />)}
       </div>
-      {step === 1 && <>
+      {step === 1 && <fieldset disabled={pausing} className="flex min-w-0 flex-col gap-3">
         <h2 className={question}>Выбери модель входа</h2>
-        {(Object.keys(entryModels) as (keyof typeof entryModels)[]).map(id => (
-          <button key={id} className={choice} onClick={() => { setModel(id); setStep(2); }}>{entryModels[id]}</button>
-        ))}
-      </>}
-      {step === 2 && <fieldset disabled={pausing} className="flex min-w-0 flex-col gap-3">
-        <p className="text-center text-sm text-muted">{entryModels[model]}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {(Object.keys(entryModels) as (keyof typeof entryModels)[]).map(id => (
+            <button key={id} aria-pressed={model === id} onClick={() => setModel(id)}
+              className={choice + " !px-2 !py-3 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent"}>
+              {entryModels[id]}
+            </button>
+          ))}
+        </div>
         <h2 className={question}>Какая вероятность выигрыша этой ТВХ и сетапа?</h2>
         <Probability tp={tp} change={setTp} />
         <div className="rounded-2xl border border-line bg-card px-3 shadow-sm">
@@ -97,34 +102,32 @@ export function EntryFlow({ day, riskUsd, onPaused, children }: Props) {
             </label>
           ))}
         </div>
-        <p className="text-center text-sm text-muted">Условие входа — SL до 30% включительно</p>
-        <button disabled={!allowsEntry(tp)} onClick={() => setStep(3)}
+        <p className="text-center text-sm text-muted">Выбери модель, отметь все 3 пункта и проверь SL ≤ 30%</p>
+        <button disabled={!model || !allowsEntry(tp, checks)} onClick={() => setStep(2)}
           className="rounded-2xl bg-accent py-4 font-medium text-white disabled:opacity-40">Открыть сделку</button>
         <button onClick={pause} className="rounded-2xl border border-highlight-line bg-highlight py-3 font-medium text-amber-800">
           {pausing ? "Ставлю паузу…" : <>
             <span>Я уже сожалею</span>
-            <span className="ml-2 text-xs font-normal">Пауза 2 ч</span>
+            <span className="ml-2 text-xs font-normal">Пауза {REGRET_PAUSE_MINUTES} мин</span>
           </>}
         </button>
         {error && <p role="alert" className="text-center text-sm text-negative">{error}</p>}
-        <button className={back} onClick={reset}>Назад</button>
       </fieldset>}
-      {step === 3 && <>
-        <h2 className={question + " my-3"}>Ты готова потерять
-          <span className="my-2 block text-3xl tabular-nums">{riskUsd.toLocaleString("ru-RU")} $</span>
-          именно за эту ставку?
-        </h2>
-        <button className={choice} onClick={() => setStep(4)}>Да, могу спать спокойно</button>
+      {step === 2 && <>
+        <h2 className={question}>Ты готова потерять 100 $ именно за эту ставку?</h2>
+        {riskUsd !== 100 && <p className="text-center text-sm font-medium text-ink">
+          Плановый риск этой сделки — {riskUsd.toLocaleString("ru-RU")} $
+        </p>}
+        <button className={choice + " aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent"}
+          aria-pressed={accepted} onClick={() => setAccepted(true)}>Да, могу спать спокойно</button>
         <button className={choice} onClick={reset}>Нет, я не готова к стопу</button>
-        <button className={back} onClick={() => setStep(2)}>Назад</button>
-      </>}
-      {step === 4 && <>
-        <h2 className={question + " my-3"}>Каковы будут последствия решения через 10 минут?</h2>
-        <button className={choice} onClick={() => setStep(5)}>Какой-то сценарий событий</button>
+        <h2 className={question + " mt-3"}>Каковы будут последствия решения через 10 минут?</h2>
+        <button className={choice + " disabled:opacity-40"} disabled={!accepted}
+          onClick={() => setStep(3)}>Какой-то сценарий событий</button>
         <button className={choice} onClick={reset}>Сожаление</button>
-        <button className={back} onClick={() => setStep(3)}>Назад</button>
+        <button className={back} onClick={() => { setAccepted(false); setStep(1); }}>Назад</button>
       </>}
     </div>
-    {step === 5 && children({ day, model, tpPercent: tp, checks, riskUsd, riskAccepted: true, outlook: "scenario" }, reset)}
+    {step === 3 && model && accepted && children({ day, model, tpPercent: tp, checks, riskUsd, riskAccepted: true, outlook: "scenario" }, reset)}
   </>;
 }
