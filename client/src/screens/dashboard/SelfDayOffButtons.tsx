@@ -41,7 +41,7 @@ export function SelfDayOffButtons({ onLocked }: { onLocked: () => void }) {
         disabled={saving !== null}
         aria-busy={saving === "valerian"}
         onClick={() => lock("valerian")}
-        className="flex h-24 w-24 shrink-0 flex-col items-center justify-center pb-2 text-[11px] font-medium leading-3 text-ink rounded-full border border-violet-200 bg-violet-50 shadow-sm transition active:scale-95 disabled:opacity-60"
+        className="flex h-24 w-24 shrink-0 flex-col items-center justify-center pb-2 text-[11px] font-medium leading-3 text-[#706383] rounded-full border border-violet-200 bg-violet-50 shadow-sm transition active:scale-95 disabled:opacity-60"
       >
         <FlowerBushIcon className="h-12 w-12" />
         <span>Валерьянка</span>
@@ -54,7 +54,7 @@ export function SelfDayOffButtons({ onLocked }: { onLocked: () => void }) {
         disabled={saving !== null}
         aria-busy={saving === "walk"}
         onClick={() => lock("walk")}
-        className="ml-2 flex h-20 w-20 shrink-0 flex-col items-center justify-center pb-2 text-[11px] font-medium leading-3 text-ink rounded-full border border-emerald-200 bg-emerald-50 shadow-sm transition active:scale-95 disabled:opacity-60"
+        className="ml-2 flex h-20 w-20 shrink-0 flex-col items-center justify-center pb-2 text-[11px] font-medium leading-3 text-emerald-700 rounded-full border border-emerald-200 bg-emerald-50 shadow-sm transition active:scale-95 disabled:opacity-60"
       >
         <FootprintsIcon className="h-10 w-10" />
         <span>Гулять</span>
