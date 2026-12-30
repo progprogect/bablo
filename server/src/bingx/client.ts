@@ -332,21 +332,16 @@ export async function setLeverage(
 // --- Ордера ---
 
 export type OrderSide = "BUY" | "SELL";
-export type OrderType = "MARKET" | "LIMIT" | "STOP_MARKET" | "TAKE_PROFIT_MARKET";
+export type OrderType = "MARKET" | "LIMIT" | "STOP" | "STOP_MARKET" | "TAKE_PROFIT_MARKET";
 
 export type PlaceOrderInput = {
   symbol: string;
   side: OrderSide;
   type: OrderType;
   quantity: number;
-  /** Обязателен для STOP_MARKET / TAKE_PROFIT_MARKET. */
+  /** Обязателен для STOP / STOP_MARKET / TAKE_PROFIT_MARKET. */
   stopPrice?: number;
-  /**
-   * Обязателен для LIMIT. С 16.11.2026 тейк ставится лимиткой в стакане, а не условным
-   * TAKE_PROFIT_MARKET: мейкерская комиссия вместо тейкерской и исполнение не хуже цены
-   * TP. Стоп остаётся STOP_MARKET намеренно — лимитный стоп при резком движении может не
-   * исполниться, и убыток перестанет быть ограничен 1R.
-   */
+  /** Лимитная цена для LIMIT и условного STOP. */
   price?: number;
   /** true для SL/TP-ордеров, закрывающих существующую позицию. */
   reduceOnly?: boolean;
@@ -382,7 +377,7 @@ export async function placeOrder(
   }
   if (input.price !== undefined) {
     params.price = input.price;
-    // GTC явно: лимитка-тейк висит в стакане до исполнения или отмены.
+    // GTC — лимитная заявка действует до исполнения или отмены.
     params.timeInForce = "GTC";
   }
   if (input.reduceOnly) {

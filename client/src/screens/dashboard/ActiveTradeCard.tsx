@@ -292,7 +292,7 @@ export function ActiveTradeCard({
         />
         <Row label="Ликвидация" value={formatPrice(trade.liquidationPrice)} />
         <Row
-          label="SL"
+          label={trade.bingxOrderIds?.slType === "STOP" ? "SL · лимитный" : "SL"}
           value={trade.slPrice ? `${formatPrice(trade.slPrice)} / ${formatSignedUsd(potentialLossAtSl)}` : "—"}
         />
         <Row label="Сумма риска" value={trade.riskUsd ? `${formatPrice(trade.riskUsd, 2)} USDT` : "—"} />

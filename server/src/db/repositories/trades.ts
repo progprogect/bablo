@@ -129,7 +129,9 @@ function collectOrderIds(value: unknown, into: Set<string>): void {
     return;
   }
   if (typeof value === "object") {
-    for (const item of Object.values(value as Record<string, unknown>)) collectOrderIds(item, into);
+    for (const [key, item] of Object.entries(value)) {
+      if (key !== "slType") collectOrderIds(item, into);
+    }
     return;
   }
   if (typeof value === "string" || typeof value === "number") {

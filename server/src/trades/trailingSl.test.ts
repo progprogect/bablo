@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideTrailingSlMove, trailingLadderFor } from "./trailingSl.js";
+import { decideTrailingSlMove, limitStopPrice, trailingLadderFor, trailingOrderType } from "./trailingSl.js";
 
 // Базовая сделка: лонг, вход 100, исходный стоп 95, риск 50$ на 10 монет → 1R = 5.
 // Отсюда цены уровней: 1.9R = 109.5, 2.25R = 111.25, 2.8R = 114, 3R = 115, 3.5R = 117.5.
@@ -199,25 +199,38 @@ test("уровни считаются от исходного риска, а н�
   assert.equal(decideTrailingSlMove({ ...base, currentSlPrice: 99, price: 109.5 }).action, "move");
 });
 
-test("1/2: на 1.8R стоп на +1R, включая скачок через первую ступень", () => {
-  const trade = { ...base, rrPreset: "1/2", price: 109 };
-  const expected = { action: "move", triggerR: 1.8, slR: 1, newSlPrice: 105 };
-  assert.deepEqual(decideTrailingSlMove(trade), expected);
-  assert.deepEqual(decideTrailingSlMove({ ...trade, currentSlPrice: 97.5, appliedTriggerR: 1.5 }), expected);
-  assert.deepEqual(decideTrailingSlMove({ ...trade, side: "short", price: 91, currentSlPrice: 105 }),
-    { ...expected, newSlPrice: 95 });
-  assert.equal(decideTrailingSlMove({ ...trade, currentSlPrice: 106 }).action, "settle");
-  assert.equal(decideTrailingSlMove({ ...trade, appliedTriggerR: 1.8 }).action, "skip");
-  assert.equal(decideTrailingSlMove({ ...trade, partialTpPrice: 108 }).action, "skip");
-});
-
-test("2R: точная граница дробной цены, рывок до 1.9R и смена цели", () => {
-  const trade = { ...base, rrPreset: "1/2", appliedTriggerR: 1.4, currentSlPrice: 97.5 };
-  for (const price of [109, 109.5]) {
-    assert.deepEqual(decideTrailingSlMove({ ...trade, price }), {
-      action: "move", triggerR: 1.8, slR: 1, newSlPrice: 105,
+for (const rrPreset of ["1/1.9", "1/2"]) {
+  for (const side of ["long", "short"] as const) {
+    test(`${rrPreset} ${side}: два стоп-лимита, скачок, откат, рестарт и прежний стоп +1R`, () => {
+      const priceAt = (r: number) => 100 + (side === "long" ? 5 : -5) * r;
+      const trade = { ...base, rrPreset, side, currentSlPrice: priceAt(-1) };
+      const afterFirst = { ...trade, currentSlPrice: priceAt(-0.5), appliedTriggerR: 1.4 };
+      assert.equal(trailingOrderType(rrPreset), "STOP");
+      assert.equal(decideTrailingSlMove({ ...trade, price: priceAt(1.399) }).action, "skip");
+      assert.deepEqual(decideTrailingSlMove({ ...trade, price: priceAt(1.4) }),
+        { action: "move", triggerR: 1.4, slR: -0.5, newSlPrice: priceAt(-0.5) });
+      for (const r of [1.2, 1.4, 1.8, 1.8499]) {
+        assert.equal(decideTrailingSlMove({ ...afterFirst, price: priceAt(r) }).action, "skip");
+      }
+      for (const input of [trade, afterFirst, { ...afterFirst, appliedTriggerR: 1.5 }]) {
+        assert.deepEqual(decideTrailingSlMove({ ...input, price: priceAt(1.85) }),
+          { action: "move", triggerR: 1.85, slR: 0.5, newSlPrice: priceAt(0.5) });
+      }
+      const high = { ...trade, price: priceAt(1.89) };
+      assert.equal(decideTrailingSlMove({ ...high, appliedTriggerR: 1.85 }).action, "skip");
+      assert.equal(decideTrailingSlMove({ ...high, partialTpPrice: priceAt(1) }).action, "skip");
+      assert.deepEqual(decideTrailingSlMove({ ...high, currentSlPrice: priceAt(1), appliedTriggerR: 1.8 }),
+        { action: "settle", triggerR: 1.85 });
     });
   }
-  assert.equal(decideTrailingSlMove({ ...trade, price: 109.5, rrPreset: "1/1.9" }).action, "skip");
-  assert.equal(decideTrailingSlMove({ ...trade, price: 100.18, riskUsd: 1 }).action, "move");
+}
+
+test("Дробная граница 1.85R и точность цены стоп-лимита", () => {
+  const move = decideTrailingSlMove({ ...base, rrPreset: "1/2", price: 100.185, riskUsd: 1 });
+  assert.equal(move.action, "move");
+  assert.equal(limitStopPrice(100.049999999, 2, "long", 99, 101), 100.05);
+  assert.equal(limitStopPrice(100.049999999, 2, "short", 101, 99), 100.05);
+  assert.equal(limitStopPrice(100.049999999, 2, "long", 100.05, 101), null);
+  assert.equal(limitStopPrice(100.049999999, 2, "short", 101, 100.05), null);
+  for (const preset of ["1/3", "1/4"]) assert.equal(trailingOrderType(preset), "STOP_MARKET");
 });

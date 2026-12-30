@@ -18,11 +18,14 @@ import type { TradeSide } from "./math.js";
  */
 export type TrailingLevel = { triggerR: number; slR: number };
 
+const LIMIT_STEPS: TrailingLevel[] = [
+  { triggerR: 1.4, slR: -0.5 },
+  { triggerR: 1.85, slR: 0.5 },
+];
+
 const TRAILING_LADDERS: Record<string, TrailingLevel[]> = {
-  "1/2": [
-    { triggerR: 1.4, slR: -0.5 },
-    { triggerR: 1.8, slR: 1 },
-  ],
+  "1/1.9": LIMIT_STEPS,
+  "1/2": LIMIT_STEPS,
   "1/3": [
     { triggerR: 1.9, slR: 0 },
     { triggerR: 2.25, slR: 1 },
@@ -39,6 +42,22 @@ const TRAILING_LADDERS: Record<string, TrailingLevel[]> = {
 export function trailingLadderFor(rrPreset: string | null): TrailingLevel[] | null {
   if (!rrPreset) return null;
   return TRAILING_LADDERS[rrPreset] ?? null;
+}
+
+export function trailingOrderType(preset: string | null): "STOP" | "STOP_MARKET" {
+  return trailingLadderFor(preset) === LIMIT_STEPS ? "STOP" : "STOP_MARKET";
+}
+
+// При округлении нельзя ослабить уже действующий стоп или поставить его за текущей ценой.
+export function limitStopPrice(target: number, precision: number, side: TradeSide,
+  currentSl: number | null, latest: number): number | null {
+  if (!Number.isInteger(precision) || precision < 0 || precision > 8) return null;
+  const price = Number(target.toFixed(precision));
+  if (!(price > 0) || !(latest > 0)) return null;
+  const allowed = side === "long"
+    ? price < latest && (currentSl === null || price > currentSl)
+    : price > latest && (currentSl === null || price < currentSl);
+  return allowed ? price : null;
 }
 
 export function reachedTrigger(reachedR: number, triggerR: number, applied: number | null): boolean {

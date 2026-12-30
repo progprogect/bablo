@@ -540,7 +540,7 @@ export async function setTakeProfit(tradeId: number, input: SetTakeProfitInput):
     if (!updated) {
       throw new Error("update returned null");
     }
-    // Полный тейк 1/2, 1/3 или 1/4 без частичной фиксации — включаем трейлинг-лестницу SL
+    // Полный тейк 1/1.9, 1/2, 1/3 или 1/4 без частичной фиксации — включаем трейлинг-лестницу SL
     // (иначе вызов сам её выключит: пресет вне лестницы или появилась частичная).
     startTrailingSlWatch(updated);
     // Тейк — изменение сделки, как и все остальные: без сигнала открытый экран мог
@@ -1107,6 +1107,7 @@ export async function moveStopLossAfterPartial(
     symbol: trade.symbol,
     exitSide,
     type: "STOP_MARKET",
+    oldStopType: orderIds.slType === "STOP" ? "STOP" : "STOP_MARKET",
     oldOrderId: orderIds.sl,
     oldStopPrice: trade.slPrice !== null ? Number(trade.slPrice) : null,
     newStopPrice: decision.newSlPrice,
@@ -1127,7 +1128,7 @@ export async function moveStopLossAfterPartial(
 
   await updateTrade(trade.id, {
     slPrice: decision.newSlPrice,
-    bingxOrderIds: { ...orderIds, sl: moved.orderId },
+    bingxOrderIds: { ...orderIds, sl: moved.orderId, slType: "STOP_MARKET" },
   });
   eventBus.emitTyped("refresh", { reason: "trade.slMovedAfterPartial" });
   return { moved: true, warning: null };
@@ -1174,6 +1175,10 @@ export async function repairActiveTradeSlAfterPartial(): Promise<{
 export async function applyNightTakeProfitForActiveTrade(
   now: Date = new Date(),
 ): Promise<{ attempted: boolean; applied: boolean; warning: string | null }> {
+  return serializeOrderChange(() => applyNightRule(now));
+}
+
+async function applyNightRule(now: Date) {
   const trade = await getActiveTrade();
   if (!trade) {
     return { attempted: false, applied: false, warning: null };
@@ -1219,6 +1224,7 @@ export async function applyNightTakeProfitForActiveTrade(
       symbol: trade.symbol,
       exitSide,
       type: "STOP_MARKET",
+      oldStopType: orderIds.slType === "STOP" ? "STOP" : "STOP_MARKET",
       oldOrderId: orderIds.sl,
       oldStopPrice: trade.slPrice !== null ? Number(trade.slPrice) : null,
       newStopPrice: decision.newSlPrice,
@@ -1240,7 +1246,7 @@ export async function applyNightTakeProfitForActiveTrade(
     await updateTrade(trade.id, {
       slPrice: decision.newSlPrice,
       nightTpAppliedAt: now,
-      bingxOrderIds: { ...orderIds, sl: moved.orderId },
+      bingxOrderIds: { ...orderIds, sl: moved.orderId, slType: "STOP_MARKET" },
     });
     eventBus.emitTyped("refresh", { reason: "trade.nightSlMoved" });
     return { attempted: true, applied: true, warning: null };

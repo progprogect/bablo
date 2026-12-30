@@ -1,10 +1,10 @@
-import type { OrderSide } from "../bingx/client.js";
+import { getContractLimits, type OrderSide } from "../bingx/client.js";
 import { getBingxCredentials } from "../db/repositories/settings.js";
 import { getTradeById, updateTrade, type Trade } from "../db/repositories/trades.js";
 import { eventBus, type PriceUpdatedEvent } from "../events/bus.js";
 import type { TradeSide } from "./math.js";
 import { replaceConditionalOrder } from "./orders.js";
-import { decideTrailingSlMove, reachedTrigger, trailingLadderFor } from "./trailingSl.js";
+import { decideTrailingSlMove, limitStopPrice, reachedTrigger, trailingLadderFor, trailingOrderType } from "./trailingSl.js";
 
 /**
  * Вотчер трейлинг-лестницы SL (trades/trailingSl.ts): слушает ту же шину цен, что и
@@ -56,7 +56,7 @@ function ensureListener(): void {
 /**
  * Включает (или выключает) лестницу для сделки — вызывается после установки TP,
  * при старте сервера с активной сделкой и после закрытия. Сама решает, подпадает ли
- * сделка под правило: пресет из TRAILING_LADDERS (1/2, 1/3, 1/4), полный тейк
+ * сделка под правило: пресет из TRAILING_LADDERS (1/1.9, 1/2, 1/3, 1/4), полный тейк
  * (без частичной фиксации).
  */
 export function startTrailingSlWatch(trade: Trade): void {
@@ -179,10 +179,21 @@ async function applyTrailingMove(ctx: WatchContext, price: number): Promise<void
     return;
   }
 
+  const type = trailingOrderType(trade.rrPreset);
+  let newSlPrice = decision.newSlPrice;
+  if (type === "STOP") {
+    const limits = await getContractLimits(trade.symbol);
+    if (!limits) throw new Error("Неизвестна точность цены для " + trade.symbol);
+    const rounded = limitStopPrice(newSlPrice, limits.pricePrecision, ctx.side,
+      trade.slPrice === null ? null : Number(trade.slPrice), ctx.latestPrice);
+    if (rounded === null) return;
+    newSlPrice = rounded;
+  }
+
   // Не снимаем действующий стоп, если после быстрого отката новый уже за ценой.
   if (context !== ctx || (ctx.side === "long"
-    ? ctx.latestPrice <= decision.newSlPrice
-    : ctx.latestPrice >= decision.newSlPrice)) return;
+    ? ctx.latestPrice <= newSlPrice
+    : ctx.latestPrice >= newSlPrice)) return;
 
   const orderIds = (trade.bingxOrderIds as Record<string, string | number> | null) ?? {};
   const exitSide: OrderSide = trade.side === "long" ? "SELL" : "BUY";
@@ -191,10 +202,11 @@ async function applyTrailingMove(ctx: WatchContext, price: number): Promise<void
   const moved = await replaceConditionalOrder(credentials, {
     symbol: trade.symbol,
     exitSide,
-    type: "STOP_MARKET",
+    type,
+    oldStopType: orderIds.slType === "STOP" ? "STOP" : "STOP_MARKET",
     oldOrderId: orderIds.sl,
     oldStopPrice: trade.slPrice !== null ? Number(trade.slPrice) : null,
-    newStopPrice: decision.newSlPrice,
+    newStopPrice: newSlPrice,
     quantity: Number(trade.quantity),
     failureMessage: `Не удалось перенести SL на ${targetLabel} (цена дошла до ${decision.triggerR}R) — проверьте стоп на BingX`,
   });
@@ -211,13 +223,13 @@ async function applyTrailingMove(ctx: WatchContext, price: number): Promise<void
   }
 
   await updateTrade(trade.id, {
-    slPrice: decision.newSlPrice,
-    bingxOrderIds: { ...orderIds, sl: moved.orderId },
+    slPrice: newSlPrice,
+    bingxOrderIds: { ...orderIds, sl: moved.orderId, slType: type },
     trailSlAppliedR: decision.triggerR,
   });
   ctx.appliedTriggerR = decision.triggerR;
   console.info(
-    `[trailing] сделка #${trade.id} ${trade.symbol}: цена дошла до ${decision.triggerR}R — SL перенесён на ${targetLabel} (${decision.newSlPrice})`,
+    `[trailing] сделка #${trade.id} ${trade.symbol}: цена дошла до ${decision.triggerR}R — SL перенесён на ${targetLabel} (${newSlPrice}, ${type})`,
   );
   eventBus.emitTyped("refresh", { reason: "trade.slTrailed" });
 }
