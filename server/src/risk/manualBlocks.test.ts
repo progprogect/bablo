@@ -199,3 +199,22 @@ test("ручная блокировка 11:00 в пятницу работает
   assert.equal(block.type, "manual_block");
   assert.deepEqual(block.until, atLocal(12, 0, FRIDAY));
 });
+
+test("закрытые часы до конца марта объединяются в два интервала и истекают в полночь", () => {
+  const end = new Date("2027-04-01T00:00:00+03:00");
+  const hours = [1, 2, 7, 8, 9, 10];
+  const blocks = hours.map(hour => hourBlock(hour, end));
+  for (const date of ["2026-12-31", "2027-03-31"]) {
+    const at = (time: string) => new Date(`${date}T${time}:00+03:00`);
+    assert.deepEqual(hoursBlockedAt(at("23:59"), blocks), hours);
+    for (const hour of hours) {
+      const now = at(String(hour).padStart(2, "0") + ":00");
+      assert.deepEqual(openMomentAfter(now, blocks, TZ), at(hour < 3 ? "03:00" : "11:00"));
+    }
+    for (const time of ["00:59", "03:00", "06:59", "11:00"]) {
+      assert.equal(openMomentAfter(at(time), blocks, TZ), null);
+    }
+  }
+  assert.deepEqual(hoursBlockedAt(end, blocks), []);
+  assert.equal(openMomentAfter(new Date("2027-04-01T07:00:00+03:00"), blocks, TZ), null);
+});
