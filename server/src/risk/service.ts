@@ -192,10 +192,10 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
     disabledSymbols: disabledSymbols(dayKey),
     maxTpRatio: lastWasStop ? MAX_RR_AFTER_STOP : null,
     pendingWithdrawals,
-    // Минимум в снапшоте пуст намеренно: он у каждого актива свой (assets.minStopPct в
-    // ответе дашборда), и клиент подставляет его по выбранному активу. Здесь — только
-    // общие тумблер и максимум.
-    stopDistance: stopDistanceLimitsFrom(settings, null),
+    // Минимум и максимум в снапшоте пусты намеренно: они у каждого актива свои
+    // (assets.minStopPct / maxStopPct в ответе дашборда), и клиент подставляет их по
+    // выбранному активу. Здесь — только общий тумблер.
+    stopDistance: stopDistanceLimitsFrom(settings, null, null),
   };
 }
 

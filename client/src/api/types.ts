@@ -12,6 +12,8 @@ export type Asset = {
   leverage: number;
   /** Минимум расстояния до стопа, % от входа; null — без ограничения снизу. */
   minStopPct: number | null;
+  /** Максимум расстояния до стопа, % от входа; null — без ограничения сверху (с 31.12.2026). */
+  maxStopPct: number | null;
   sortOrder: number;
   isActive: boolean;
 };

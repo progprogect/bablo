@@ -253,6 +253,13 @@
       "when": 1798700089000,
       "tag": "0035_closed_hours_q1_2027",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798760000000,
+      "tag": "0036_asset_max_stop",
+      "breakpoints": true
     }
   ]
 }

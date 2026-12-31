@@ -47,6 +47,8 @@ export type CreateAssetInput = {
   leverage: number;
   /** Минимум расстояния до стопа, % от входа. null/не задан — без ограничения снизу. */
   minStopPct?: number | null;
+  /** Максимум расстояния до стопа, % от входа. null/не задан — без ограничения сверху. */
+  maxStopPct?: number | null;
   sortOrder?: number;
   isActive?: boolean;
 };
@@ -59,6 +61,7 @@ export async function createAsset(input: CreateAssetInput): Promise<Asset> {
       symbol: input.symbol,
       leverage: input.leverage,
       minStopPct: input.minStopPct ?? null,
+      maxStopPct: input.maxStopPct ?? null,
       sortOrder: input.sortOrder ?? 0,
       isActive: input.isActive ?? true,
     })

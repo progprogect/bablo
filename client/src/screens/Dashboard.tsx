@@ -256,8 +256,8 @@ export function Dashboard() {
                 onCancel={cancel}
                 symbol={selectedSymbol}
                 leverage={data.assets.find((a) => a.symbol === selectedSymbol)?.leverage ?? 1}
-                // Минимум расстояния до стопа у каждого актива свой — в снапшоте риска
-                // он пуст, подставляем из выбранного актива (правка 14.11.2026).
+                // Минимум и максимум расстояния до стопа у каждого актива свои — в снапшоте
+                // риска они пусты, подставляем из выбранного актива (14.11 и 31.12.2026).
                 levelRiskUsd={data.risk.levelRiskUsd}
                 currentLevel={data.risk.currentLevel}
                 livePrice={livePrices[selectedSymbol]}
@@ -267,6 +267,8 @@ export function Dashboard() {
                         ...data.risk.stopDistance,
                         minPct:
                           data.assets.find((a) => a.symbol === selectedSymbol)?.minStopPct ?? null,
+                        maxPct:
+                          data.assets.find((a) => a.symbol === selectedSymbol)?.maxStopPct ?? null,
                       }
                     : null
                 }
