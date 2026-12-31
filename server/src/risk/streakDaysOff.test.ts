@@ -64,10 +64,18 @@ test("правило #21: крайний стоп вчера и первый с�
   assert.deepEqual(edgeTrigger(days, "2026-10-06"), { dayKey: "2026-10-06" });
 });
 
-test("правило #21: предыдущий день торговли ищется по сделкам, а не по календарю", () => {
-  // Между днями разрыв (выходной/паузы) — считается последний день СО СДЕЛКАМИ.
-  const days = [day("2026-10-03", "sl"), day("2026-10-06", "sl", "tp")];
-  assert.deepEqual(edgeTrigger(days, "2026-10-06"), { dayKey: "2026-10-06" });
+test("правило #21: после паузы стоп начинает новую серию", () => {
+  const days = [day("2026-12-28", "sl"), day("2026-12-30", "sl")];
+  // Вторник выходной. В среду нет причины «Стоп вчера на закрытии…».
+  assert.equal(edgeTrigger(days, "2026-12-30"), null);
+  days.push(day("2026-12-31", "sl"));
+  assert.deepEqual(edgeTrigger(days, "2026-12-31"), { dayKey: "2026-12-31" });
+  assert.equal(edgeTrigger([day("2026-10-03", "sl"), day("2026-10-06", "sl")], "2026-10-06"), null);
+});
+
+test("правило #21: соседние даты на границе месяца считаются подряд", () => {
+  const days = [day("2026-10-31", "sl"), day("2026-11-01", "sl")];
+  assert.deepEqual(edgeTrigger(days, "2026-11-01"), { dayKey: "2026-11-01" });
 });
 
 test("правило #21: не срабатывает, если край — не стоп", () => {
@@ -87,35 +95,17 @@ test("правило #21: не срабатывает, если край — н�
   assert.equal(edgeTrigger([day("2026-10-05", "sl")], "2026-10-06"), null);
 });
 
-test("правило #21: серия по дням пользователя — 2-й день блок, 3-й выходной, стоп в 4-й день даёт 5-й выходной", () => {
-  // День 1 (05.10): крайняя сделка по стопу — первый потенциальный день серии.
-  // День 2 (06.10): первая сделка по стопу → серия подтверждена, день закрыт.
-  // День 3 (07.10): выходной — сделок нет, в списке дней его просто нет.
-  // День 4 (08.10): первая сделка снова по стопу → день закрыт…
-  // День 5 (09.10): …и снова выходной. Дальше торговля как обычно.
-  const days = [day("2026-10-05", "tp", "sl"), day("2026-10-06", "sl"), day("2026-10-08", "sl")];
-
-  // Второй день серии: срабатывание.
-  assert.deepEqual(edgeTrigger(days.slice(0, 2), "2026-10-06"), { dayKey: "2026-10-06" });
-  const dayTwoBlock = buildStreakDayOffBlock(
-    new Date("2026-10-06T09:00:00Z"),
-    edgeTrigger(days.slice(0, 2), "2026-10-06"),
-    { type: "edge_stops", reason: EDGE_STOPS_REASON, reasonWithoutDayOff: EDGE_STOPS_REASON_NO_DAY_OFF },
-    CONFIG,
-  );
-  // Закрыт сам день 2 и весь день 3; открытие — 08.10 в 07:00 МСК (04:00Z).
-  assert.deepEqual(dayTwoBlock?.until, new Date("2026-10-08T04:00:00Z"));
-
-  // Четвёртый день серии: предыдущий день СО СДЕЛКАМИ — это день 2, его крайняя — стоп.
-  assert.deepEqual(edgeTrigger(days, "2026-10-08"), { dayKey: "2026-10-08" });
-  const dayFourBlock = buildStreakDayOffBlock(
-    new Date("2026-10-08T09:00:00Z"),
-    edgeTrigger(days, "2026-10-08"),
-    { type: "edge_stops", reason: EDGE_STOPS_REASON, reasonWithoutDayOff: EDGE_STOPS_REASON_NO_DAY_OFF },
-    CONFIG,
-  );
-  // Закрыт день 4 и весь день 5; открытие — 10.10 в 07:00 МСК.
-  assert.deepEqual(dayFourBlock?.until, new Date("2026-10-10T04:00:00Z"));
+test("правило #21: назначенный выходной сохраняется при пересчёте и прерывает серию", () => {
+  const days = [day("2026-10-05", "tp", "sl"), day("2026-10-06", "sl")];
+  for (const date of ["2026-10-06", "2026-10-07"]) {
+    const block = buildStreakDayOffBlock(
+      new Date(`${date}T09:00:00Z`), edgeTrigger(days, date), edgeBlockConfig, CONFIG,
+    );
+    assert.deepEqual(block?.until, new Date("2026-10-08T04:00:00Z"));
+  }
+  days.push(day("2026-10-08", "sl"));
+  assert.equal(edgeTrigger(days, "2026-10-08"), null);
+  assert.equal(edgeTrigger(days, "2026-10-09"), null);
 });
 
 test("правило #21: тейк первой сделкой после выходного обрывает серию", () => {

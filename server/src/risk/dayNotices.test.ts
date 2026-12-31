@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDayNotices, type HourBlockForNotice } from "./dayNotices.js";
+import { applyDayOffNotice, buildDayNotices, type HourBlockForNotice } from "./dayNotices.js";
 
 /** Таймзона и час сброса риск-плана по умолчанию — МСК (UTC+3), 07:00. */
 const TZ = 180;
@@ -42,8 +42,6 @@ test("день недели: в понедельник предупрежден�
 test("выходной: в пятницу одна карточка — про выходной", () => {
   // Правило #19: пятница закрыта целиком, поэтому карточка «один результат» (#16) в этот
   // день не показывается — она намекала бы на то, что в остальное время торговать можно.
-  // 2026-12-04 — последняя выходная пятница: с 07.12.2026 пятница снова торговая, а
-  // октябрьские ещё рабочие — у выходного есть и начало, и конец.
   const friday = decemberNotices(atDecember(4, 12));
   assert.deepEqual(
     friday.map((notice) => notice.id),
@@ -108,11 +106,8 @@ test("день недели: ночь после пятницы — ещё пя�
   assert.equal(decemberNotices(atDecember(5, 8))[0]?.title, "Сегодня суббота");
 });
 
-test("день недели: у вернувшейся в торговлю пятницы карточки дня нет", () => {
-  // С 07.12.2026 пятница — обычный торговый день с правилом #23 (стоп первой сделкой
-  // закрывает день). Карточки у неё нет, как и у воскресенья с тем же правилом:
-  // предупреждать до входа тут не о чем — стоп и так единственный исход, который мешает.
-  assert.deepEqual(decemberNotices(atDecember(11, 12)), []);
+test("11 декабря — пятница с уведомлением о выходном", () => {
+  assert.equal(decemberNotices(atDecember(11, 12))[0]?.id, "day-off");
 });
 
 test("час: в последний день блокировки — уведомление с датой открытия", () => {
@@ -180,4 +175,22 @@ test("порядок: день недели первым, часы — по во
 
 test("окна блокировки уведомлений не дают — только часы", () => {
   assert.deepEqual(ids(atLocal(7, 12)), []);
+});
+
+test("воскресный выходной заменяет обычное предупреждение, отмена возвращает его", () => {
+  const sunday = decemberNotices(atDecember(20, 12));
+  assert.deepEqual(applyDayOffNotice(sunday, true).map(n => n.id), ["day-off"]);
+  assert.deepEqual(applyDayOffNotice(sunday, false).map(n => n.id), ["weekday"]);
+  assert.deepEqual(applyDayOffNotice(decemberNotices(atDecember(18, 12)), false), []);
+});
+
+test("Во вторник на дашборде либо правило одной сделки, либо одна карточка выходного", () => {
+  const notices = decemberNotices(atDecember(29, 12));
+  const open = applyDayOffNotice(notices, false);
+  assert.equal(open.length, 1);
+  assert.match(open[0]!.detail, /Одна сделка.*WLD/);
+  const off = applyDayOffNotice(notices, true);
+  assert.equal(off.length, 1);
+  assert.equal(off[0]?.title, "Вторник — выходной");
+  assert.match(off[0]!.detail, /Понедельник/);
 });

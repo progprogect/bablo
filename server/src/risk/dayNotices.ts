@@ -1,4 +1,4 @@
-import { dayOffWeekdayName, weekdayLimitRule } from "./limits.js";
+import { dayOffWeekdayName, mondayForTuesday, TUESDAY_OFF_DETAIL, SUNDAY_OFF_DETAIL, weekdayLimitRule } from "./limits.js";
 import { getTradingDayKey } from "./tradingDay.js";
 
 /**
@@ -115,7 +115,10 @@ export function buildDayNotices(input: DayNoticesInput): DayNotice[] {
   }
 
   const weekday = dayOff === null ? weekdayLimitRule(todayKey) : null;
-  if (weekday !== null) {
+  if (mondayForTuesday(todayKey)) {
+    notices.push({ id: "tuesday", tone: "warn", title: "Сегодня вторник",
+      detail: "Одна сделка с любым результатом. WLD сегодня недоступен." });
+  } else if (weekday !== null) {
     notices.push({
       id: "weekday",
       tone: "warn",
@@ -157,4 +160,17 @@ export function buildDayNotices(input: DayNoticesInput): DayNotice[] {
   }
 
   return notices;
+}
+
+/** Условный выходной учитывает и решение риск-движка, и отмену в админке. */
+export function applyDayOffNotice(notices: DayNotice[], hasDayOff: boolean): DayNotice[] {
+  if (!hasDayOff) return notices.filter(notice => notice.id !== "day-off");
+  if (notices.some(notice => notice.id === "day-off")) return notices;
+  if (notices.some(notice => notice.id === "tuesday")) {
+    return [{ id: "day-off", tone: "warn", title: "Вторник — выходной", detail: TUESDAY_OFF_DETAIL }];
+  }
+  return [
+    { id: "day-off", tone: "warn", title: "Воскресенье — выходной", detail: SUNDAY_OFF_DETAIL },
+    ...notices.filter(notice => notice.id !== "weekday"),
+  ];
 }

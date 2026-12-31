@@ -1,7 +1,7 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { BingXApiError } from "../bingx/client.js";
-import { bingxMessage, logBingxFailure } from "./orders.js";
+import { bingxMessage, exitOrderPrices, logBingxFailure } from "./orders.js";
 
 describe("bingxMessage", () => {
   it("ответ биржи дополняет шагом и кодом — раньше шаг терялся", () => {
@@ -53,4 +53,10 @@ describe("logBingxFailure", () => {
     assert.equal(lines[0], "[trades] рыночный вход в позицию — отказ BingX: code 80001: Insufficient margin");
     assert.equal(lines[1], "[trades] цена перед входом — отказ BingX: Error: fetch failed");
   });
+});
+
+it("STOP содержит цену триггера и лимита, рыночный SL и обычный TP не меняются", () => {
+  assert.deepEqual(exitOrderPrices("STOP", 97.5), { price: 97.5, stopPrice: 97.5 });
+  assert.deepEqual(exitOrderPrices("STOP_MARKET", 95), { stopPrice: 95 });
+  assert.deepEqual(exitOrderPrices("LIMIT", 110), { price: 110 });
 });

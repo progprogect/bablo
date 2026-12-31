@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError, getPrice, openTradeRequest } from "../../api/client";
 import { formatPct } from "../../lib/format";
 import type { OpenTradeResult, StopDistanceLimits, TradeSide } from "../../api/types";
-
-type Phase = "idle" | "side" | "details";
+import type { EntryAssessment } from "../../../../server/src/risk/entryAssessment";
 
 /**
  * Держим в синхроне с server/src/risk/ladder.ts — riskSizeToleranceRatio.
@@ -223,13 +222,10 @@ function evaluateTrade(params: {
   };
 }
 
-/**
- * Трёхшаговое открытие сделки:
- * 1) «Открыть сделку» — на дашборде только кнопка, без полей;
- * 2) выбор направления (Купить/Продать);
- * 3) объём + SL с живой проверкой риска/минимума/ликвидации до нажатия кнопки.
- */
+/** После оценки входа сразу выбираем направление, затем объём и SL. */
 export function TradeForm({
+  assessment,
+  onCancel,
   symbol,
   leverage,
   levelRiskUsd,
@@ -239,6 +235,8 @@ export function TradeForm({
   blockedReason = null,
   onOpened,
 }: {
+  assessment: EntryAssessment;
+  onCancel: () => void;
   symbol: string;
   leverage: number;
   levelRiskUsd: number;
@@ -253,7 +251,6 @@ export function TradeForm({
   const [restPrice, setRestPrice] = useState<number | null>(null);
   const [minQuantity, setMinQuantity] = useState<number | null>(null);
   const [minNotionalUsdt, setMinNotionalUsdt] = useState<number | null>(null);
-  const [phase, setPhase] = useState<Phase>("idle");
   const [side, setSide] = useState<TradeSide | null>(null);
   const [quantity, setQuantity] = useState("");
   const [slPrice, setSlPrice] = useState("");
@@ -282,14 +279,6 @@ export function TradeForm({
         setMinNotionalUsdt(result.minNotionalUsdt);
       })
       .catch(() => setRestPrice(null));
-  }, [symbol]);
-
-  useEffect(() => {
-    setPhase("idle");
-    setSide(null);
-    setQuantity("");
-    setSlPrice("");
-    setError(null);
   }, [symbol]);
 
   const currentPrice = livePrice ?? restPrice;
@@ -327,26 +316,13 @@ export function TradeForm({
     ],
   );
 
-  function resetToIdle() {
-    setPhase("idle");
-    setSide(null);
-    setQuantity("");
-    setSlPrice("");
-    setError(null);
-  }
-
-  function pickSide(nextSide: TradeSide) {
-    setError(null);
-    setSide(nextSide);
-    setPhase("details");
-  }
-
   async function handleConfirm() {
-    if (!side || validation.status !== "ok") return;
+    if (isSubmitting || !side || validation.status !== "ok") return;
     setError(null);
     setIsSubmitting(true);
     try {
       const result = await openTradeRequest({
+        assessment,
         symbol,
         side,
         quantity: Number(quantity),
@@ -360,7 +336,7 @@ export function TradeForm({
     }
   }
 
-  if (phase === "idle") {
+  if (!side || blockedReason) {
     return (
       <div className="flex flex-col gap-3 px-4">
         <div className="rounded-2xl border border-line bg-card p-4 text-center shadow-sm">
@@ -380,73 +356,30 @@ export function TradeForm({
               ? ` · стоп от ${formatPct(stopDistance.minPct).replace(/,?0+$/, "")}%`
               : ""}
           </p>
-          {blockedReason ? (
-            <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-700">
-              {blockedReason}
-            </p>
-          ) : (
+        </div>
+        {blockedReason ? (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-center text-sm text-amber-700">
+            {blockedReason}
+          </p>
+        ) : (
+          <div className="flex gap-3">
             <button
               type="button"
-              onClick={() => setPhase("side")}
-              className="mt-4 w-full rounded-xl bg-accent py-3.5 text-sm font-medium text-white transition-transform active:scale-[0.98]"
+              onClick={() => setSide("long")}
+              className="flex-1 rounded-xl bg-emerald-600 py-3.5 font-medium text-white transition-transform active:scale-[0.98]"
             >
-              Открыть сделку
+              Лонг
             </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (blockedReason) {
-    return (
-      <div className="flex flex-col gap-3 px-4">
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
-          <p className="text-sm text-amber-700">{blockedReason}</p>
-          <button
-            type="button"
-            onClick={resetToIdle}
-            className="mt-3 text-xs text-amber-700 underline-offset-2 hover:underline"
-          >
-            Назад
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (phase === "side") {
-    return (
-      <div className="flex flex-col gap-3 px-4">
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-slate-500">
-            {symbolLabel} · {currentPrice !== null ? currentPrice : "…"}
-          </p>
-          <button
-            type="button"
-            onClick={resetToIdle}
-            className="text-xs text-slate-500 underline-offset-2 hover:underline"
-          >
-            Отмена
-          </button>
-        </div>
-
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={() => pickSide("long")}
-            className="flex-1 rounded-xl bg-emerald-600 py-3.5 font-medium text-white transition-transform active:scale-[0.98]"
-          >
-            Купить
-          </button>
-          <button
-            type="button"
-            onClick={() => pickSide("short")}
-            className="flex-1 rounded-xl bg-red-600 py-3.5 font-medium text-white transition-transform active:scale-[0.98]"
-          >
-            Продать
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setSide("short")}
+              className="flex-1 rounded-xl bg-red-600 py-3.5 font-medium text-white transition-transform active:scale-[0.98]"
+            >
+              Шорт
+            </button>
+          </div>
+        )}
+        <button type="button" className="self-center px-5 py-2 text-sm text-muted" onClick={onCancel}>Отмена</button>
       </div>
     );
   }
@@ -468,7 +401,8 @@ export function TradeForm({
         </span>
         <button
           type="button"
-          onClick={() => setPhase("side")}
+          disabled={isSubmitting}
+          onClick={() => { setSide(null); setError(null); }}
           className="text-xs text-slate-500 underline-offset-2 hover:underline"
         >
           Назад

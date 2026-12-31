@@ -1,3 +1,4 @@
+import type { EntryAssessment } from "../../../server/src/risk/entryAssessment.js";
 import type {
   ActiveTradeView,
   Asset,
@@ -119,13 +120,13 @@ export const refreshBalanceRequest = () =>
   }>("/admin/refresh-balance", { method: "POST", body: JSON.stringify({}) });
 
 /**
- * Добровольная пауза «поберечь депозит» — закрывает открытие сделок на 2 часа
+ * Добровольная пауза на 2 часа или на 15 минут при выборе «Я уже сожалею»
  * (docs/RISK_ENGINE.md, правило #13).
  */
-export const pauseTradingRequest = () =>
+export const pauseTradingRequest = (reason?: "regret") =>
   request<{ type: string; reason: string; until: string }>("/pause", {
     method: "POST",
-    body: JSON.stringify({}),
+    body: JSON.stringify({ reason }),
   });
 
 /** Кнопки главного экрана «Валерьянка» и «Гулять» (docs/RISK_ENGINE.md, правило #25). */
@@ -142,8 +143,6 @@ export const selfDayOffRequest = (kind: SelfDayOffKind) =>
   });
 
 // --- Выводы прибыли по уровням (docs/RISK_ENGINE.md, правило #12) ---
-
-export const getWithdrawals = () => request<WithdrawalsState>("/withdrawals");
 
 /** Ручное подтверждение вывода: сумма должна совпасть с требуемой до цента. */
 export const confirmWithdrawalRequest = (id: number, amountUsd: number) =>
@@ -267,6 +266,7 @@ export const deleteAssetRequest = (id: number) =>
 export const getActiveTrade = () => request<ActiveTradeView | null>("/trades/active");
 
 export const openTradeRequest = (input: {
+  assessment: EntryAssessment;
   symbol: string;
   side: TradeSide;
   quantity: number;
@@ -407,3 +407,15 @@ export const getMonthTrades = (year: number, month: number) =>
   request<{ trades: Trade[]; exchange: MonthExchangeSummary | null }>(
     `/trades/month?year=${year}&month=${month}`,
   );
+
+export type AdminLocks = {
+  tzOffsetMinutes: number;
+  items: { key: string; dismissible?: boolean; reason: string; symbol?: string; until: string; expires: string }[];
+};
+
+export const getAdminLocks = () => request<AdminLocks>("/admin/locks", { cache: "no-store" });
+export const dismissAdminLock = (key: string) =>
+  request<{ ok: true }>("/admin/locks/dismiss", { method: "POST", body: JSON.stringify({ key }) });
+
+export const getRiskSnapshot = () =>
+  request<DashboardResponse["risk"]>("/risk/snapshot", { cache: "no-store" });

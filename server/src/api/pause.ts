@@ -1,20 +1,17 @@
+import { eventBus } from "../events/bus.js";
 import type { FastifyInstance } from "fastify";
 import { createLock, listActiveLocks } from "../db/repositories/riskLocks.js";
 import { getRiskSettings } from "../db/repositories/settings.js";
 import { buildSelfDayOffBlock, buildVoluntaryPauseBlock, type SelfDayOffKind } from "../risk/limits.js";
 import { requireAuth } from "./plugins/auth-guard.js";
 
-/**
- * Добровольная пауза «поберечь депозит до лучшего входа» (docs/RISK_ENGINE.md, правило
- * #13): кнопка на дашборде закрывает открытие сделок на два часа. Это единственная
- * блокировка, которую пользователь ставит себе сам — чтобы у сомнения был простой выход,
- * не требующий силы воли в момент, когда её меньше всего.
- */
+/** Добровольная пауза из формы входа или оценки сетапа (правило #13). */
 export async function registerPauseRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/pause", { preHandler: requireAuth }, async () => {
+  app.post<{ Body: { reason?: string } }>("/pause", { preHandler: requireAuth }, async (request) => {
     const now = new Date();
-    const block = buildVoluntaryPauseBlock(now);
+    const block = buildVoluntaryPauseBlock(now, request.body?.reason === "regret");
     await createLock(block);
+    eventBus.emitTyped("refresh", { reason: "pause.started" });
     return {
       type: block.type,
       reason: block.reason,

@@ -4,6 +4,7 @@ import {
   PARTIAL_TP_MAX_RATIO,
   PARTIAL_TP_SELECTABLE_PRESETS,
   TP_SELECTABLE_PRESETS,
+  computeReplacementTp,
   computePartialTpQuantity,
   computeRemainderQuantity,
   computeResultFromPrices,
@@ -328,13 +329,20 @@ test("пресеты частичной фиксации: 1/1.9 доступен
   }
 });
 
-test("цели быстрой смены тейка: 1R/2R/3R разбираются и доступны для выбора", () => {
+test("цели быстрой смены тейка: 1R/1.9R/2R/3R разбираются и доступны для выбора", () => {
   // Кнопки в карточке активной сделки (просьба пользователя от 08.12.2026). Шорт
   // открывается с 2R автоматически, 1R и 3R ставятся теми же кнопками.
-  for (const preset of ["1/1", "1/2", "1/3"]) {
+  for (const preset of ["1/1", "1/1.9", "1/2", "1/3"]) {
     assert.ok(isSelectableTpPreset(preset), preset);
     assert.ok(parseRRRatio(preset) !== null, preset);
   }
   // Автотейк шорта — ровно 2R.
   assert.equal(parseRRRatio("1/2"), 2);
+});
+
+test("После переноса SL цель при смене тейка остаётся в исходных R", () => {
+  assert.equal(computeReplacementTp(100, 97.5, "long", 1.9, 50, 10), 109.5);
+  assert.equal(computeReplacementTp(100, 102.5, "short", 2, 50, 10), 90);
+  assert.equal(computeReplacementTp(100, 100, "long", 2, 50, 10), 110);
+  assert.equal(computeReplacementTp(100, 95, "long", 2, 0, 10), 110);
 });

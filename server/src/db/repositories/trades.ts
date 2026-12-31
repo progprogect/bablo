@@ -1,7 +1,9 @@
+import type { EntryAssessment } from "../../risk/entryAssessment.js";
 import { and, count, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { orderIdLookupKeys } from "../../bingx/orderId.js";
 import { getDb } from "../client.js";
-import { trades } from "../schema.js";
+import { riskLocks, trades } from "../schema.js";
+import type { Block } from "../../risk/limits.js";
 import type { TradeSide } from "../../trades/math.js";
 
 export type Trade = typeof trades.$inferSelect;
@@ -19,6 +21,7 @@ export async function getTradeById(id: number): Promise<Trade | null> {
 }
 
 export type CreateTradeInput = {
+  entryAssessment: EntryAssessment;
   symbol: string;
   side: TradeSide;
   quantity: number;
@@ -34,6 +37,7 @@ export async function createTrade(input: CreateTradeInput): Promise<Trade> {
   const [created] = await db
     .insert(trades)
     .values({
+      entryAssessment: input.entryAssessment,
       symbol: input.symbol,
       side: input.side,
       status: "active",
@@ -125,7 +129,9 @@ function collectOrderIds(value: unknown, into: Set<string>): void {
     return;
   }
   if (typeof value === "object") {
-    for (const item of Object.values(value as Record<string, unknown>)) collectOrderIds(item, into);
+    for (const [key, item] of Object.entries(value)) {
+      if (key !== "slType") collectOrderIds(item, into);
+    }
     return;
   }
   if (typeof value === "string" || typeof value === "number") {
@@ -149,7 +155,7 @@ export type UpdateTradeInput = Partial<{
   partialTpFillPrice: number | null;
   nightTpAppliedAt: Date;
   /** Прогресс трейлинг-лестницы SL (trades/trailingSl.ts): triggerR применённого уровня. */
-  trailSlAppliedR: number;
+  trailSlAppliedR: number | null;
   /** null — сбросить на авто; "none" — не в сетке; иначе RR_PRESETS. */
   statsRrPreset: string | null;
   /** Ручной исход для статистики: null — авто; иначе "tp" | "sl" | "be". */
@@ -189,7 +195,7 @@ export async function updateTrade(id: number, input: UpdateTradeInput): Promise<
       input.partialTpFillPrice === null ? null : String(input.partialTpFillPrice);
   }
   if (input.nightTpAppliedAt !== undefined) patch.nightTpAppliedAt = input.nightTpAppliedAt;
-  if (input.trailSlAppliedR !== undefined) patch.trailSlAppliedR = String(input.trailSlAppliedR);
+  if (input.trailSlAppliedR !== undefined) patch.trailSlAppliedR = input.trailSlAppliedR === null ? null : String(input.trailSlAppliedR);
   if (input.statsRrPreset !== undefined) patch.statsRrPreset = input.statsRrPreset;
   if (input.statsOutcome !== undefined) patch.statsOutcome = input.statsOutcome;
   if (input.intuitiveOutcome !== undefined) patch.intuitiveOutcome = input.intuitiveOutcome;
@@ -216,6 +222,7 @@ export async function updateTrade(id: number, input: UpdateTradeInput): Promise<
 }
 
 export type CloseTradeInput = {
+  intervention: Block | null;
   closedAt: Date;
   closeReason: string;
   closePrice: number;
@@ -231,20 +238,25 @@ export type CloseTradeInput = {
  * по ней трогать повторно не нужно.
  */
 export async function closeTradeIfActive(id: number, input: CloseTradeInput): Promise<Trade | null> {
-  const db = getDb();
-  const [updated] = await db
-    .update(trades)
-    .set({
-      status: "closed",
-      closedAt: input.closedAt,
-      closeReason: input.closeReason,
-      closePrice: String(input.closePrice),
-      resultR: String(input.resultR),
-      resultPct: String(input.resultPct),
-    })
-    .where(and(eq(trades.id, id), eq(trades.status, "active")))
-    .returning();
-  return updated ?? null;
+  // Вмешательство и закрытие видны одновременно, даже если пересчёт лимитов упадёт.
+  return getDb().transaction(async (tx) => {
+    const [updated] = await tx
+      .update(trades)
+      .set({
+        status: "closed",
+        closedAt: input.closedAt,
+        closeReason: input.closeReason,
+        closePrice: String(input.closePrice),
+        resultR: String(input.resultR),
+        resultPct: String(input.resultPct),
+      })
+      .where(and(eq(trades.id, id), eq(trades.status, "active")))
+      .returning();
+    if (updated && input.intervention) {
+      await tx.insert(riskLocks).values(input.intervention);
+    }
+    return updated ?? null;
+  });
 }
 
 /**

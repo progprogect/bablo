@@ -1,3 +1,5 @@
+import type { PreparationStatus } from "../../../shared/preparation.js";
+import { readPreparationStatus } from "../preparation/status.js";
 import { getPositions, type BingXCredentials } from "../bingx/client.js";
 import { ensureSeedRiskLevels, listRiskLevelDefs } from "../db/repositories/riskLevels.js";
 import { getOrCreateRiskState, updateRiskState } from "../db/repositories/riskState.js";
@@ -6,7 +8,7 @@ import {
   addTradeResultToDailyStats,
   replaceDailyStats,
 } from "../db/repositories/dailyStats.js";
-import { listActiveLocks, replaceManagedLocks } from "../db/repositories/riskLocks.js";
+import { replaceManagedLocks } from "../db/repositories/riskLocks.js";
 import { getRiskSettings } from "../db/repositories/settings.js";
 import {
   getActiveTrade,
@@ -17,7 +19,7 @@ import {
 import { computeRiskUsd, parseRRRatio } from "../trades/math.js";
 import { computeResult } from "../trades/result.js";
 import { applyTradeResult, computeMaxQuantity, getLevelDef, riskSizeToleranceRatio } from "./ladder.js";
-import { evaluateManualTradingBlock } from "./manualBlocksService.js";
+import { resolveLocks } from "./lockService.js";
 import { stopDistanceLimitsFrom, type StopDistanceLimits } from "./stopDistance.js";
 import {
   createRequirementsForLevelUp,
@@ -25,10 +27,12 @@ import {
 } from "../withdrawals/service.js";
 import { withdrawalBlockReason } from "./withdrawals.js";
 import {
-  buildDayOffBlock,
+  disabledSymbols,
   evaluateAssetSlBlocks,
   evaluateCooldownBlock,
   evaluateDailyLimitBlocks,
+  evaluateThursdayTakes,
+  type ClosedResult,
   evaluateFirstTradeStrongTpBlock,
   evaluateFirstStopClosesDayBlock,
   evaluateWeekdayOffPlanCloseBlock,
@@ -37,7 +41,6 @@ import {
   MAX_RR_AFTER_STOP,
   pickEffectiveBlock,
   type Block,
-  type BlockType,
 } from "./limits.js";
 import {
   buildStreakDayOffBlock,
@@ -100,6 +103,7 @@ export type RiskLockView = {
 };
 
 export type RiskSnapshot = {
+  preparation: PreparationStatus | null;
   currentLevel: number;
   levelRiskUsd: number;
   accumulatedR: number;
@@ -110,6 +114,7 @@ export type RiskSnapshot = {
   activeLocks: RiskLockView[];
   /** Per-asset: символы со стопом сегодня — форма остаётся, вход в эти активы запрещён. */
   assetSlLocks: RiskLockView[];
+  disabledSymbols: string[];
   /**
    * Максимальный R/R тейка для новой сделки: 2 после стопа (правило #11), иначе null —
    * без ограничения. UI прячет дальние пресеты, сервер проверяет то же при постановке TP.
@@ -131,7 +136,7 @@ function toLockView(lock: {
   type: string;
   reason: string;
   until: Date;
-  symbol: string | null;
+  symbol?: string | null;
 }): RiskLockView {
   return {
     type: lock.type,
@@ -154,33 +159,25 @@ export async function previousTradeWasStop(): Promise<boolean> {
 
 export async function getRiskSnapshot(): Promise<RiskSnapshot> {
   const now = new Date();
-  const [stateRow, levels, settings, activeTrade, locks, manualBlock, lastWasStop, pendingWithdrawals] =
+  const [stateRow, levels, activeTrade, { locks, settings, last }, pendingWithdrawals] =
     await Promise.all([
       getOrCreateRiskState(),
       listRiskLevelDefs(),
-      getRiskSettings(),
       getActiveTrade(),
-      listActiveLocks(now),
-      evaluateManualTradingBlock(now),
-      previousTradeWasStop(),
+      resolveLocks(now),
       listPendingWithdrawalRequirements(),
     ]);
+  const lastWasStop = last !== null && outcomeOfTrade(last) === "sl";
 
   const dayKey = getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes);
-  const dailySumR = await getDailySumR(dayKey);
+  // Ошибка чтения подготовки закрывает только новый вход. Управление позицией остаётся доступно.
+  const [dailySumR, preparation] = await Promise.all([
+    getDailySumR(dayKey), readPreparationStatus(settings, now).catch(() => null),
+  ]);
   const levelDef = getLevelDef(levels, stateRow.currentLevel);
 
   const globalLocks = locks.filter((l) => isGlobalBlock(l));
   const assetSlLocks = locks.filter((l) => l.type === "asset_sl_today");
-  // Ручная блокировка не лежит в risk_locks (часы повторяются каждый день, окна заданы
-  // наперёд) — досчитываем её здесь и кладём в общий список, чтобы UI не знал про
-  // разницу в источнике.
-  // Выходной день недели (правило #19) — туда же: он тоже не хранится в risk_locks, а
-  // выводится из ключа торгового дня.
-  const dayOffBlock = buildDayOffBlock(now, dayKey, settings);
-  const manualLocks = [manualBlock, dayOffBlock]
-    .filter((block): block is Block => block !== null)
-    .map((block) => ({ ...block, symbol: null }));
 
   return {
     currentLevel: stateRow.currentLevel,
@@ -188,9 +185,11 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
     accumulatedR: Number(stateRow.accumulatedR),
     requiredR: levelDef?.requiredR ?? null,
     dailySumR,
+    preparation,
     hasActiveTrade: activeTrade !== null,
-    activeLocks: [...globalLocks, ...manualLocks].map(toLockView),
+    activeLocks: globalLocks.map(toLockView),
     assetSlLocks: assetSlLocks.map(toLockView),
+    disabledSymbols: disabledSymbols(dayKey),
     maxTpRatio: lastWasStop ? MAX_RR_AFTER_STOP : null,
     pendingWithdrawals,
     // Минимум в снапшоте пуст намеренно: он у каждого актива свой (assets.minStopPct в
@@ -209,12 +208,14 @@ export async function getRiskSnapshot(): Promise<RiskSnapshot> {
  * Проверка BingX best-effort: если REST недоступен, не блокируем открытие только из-за
  * этого — остальные проверки (БД, локи) продолжают действовать как обычно.
  *
+ * Возвращает границу торгового дня, до которой действителен допуск к входу.
  * @param symbol — актив, который пользователь пытается открыть (нужен для правила #9).
  */
 export async function checkCanOpenTrade(
   credentials: BingXCredentials | null,
   symbol: string,
-): Promise<void> {
+  assessmentDay: string,
+): Promise<number> {
   const activeTrade = await getActiveTrade();
   if (activeTrade) {
     throw new RiskBlockedError("Уже есть активная сделка");
@@ -229,29 +230,12 @@ export async function checkCanOpenTrade(
   }
 
   const now = new Date();
-  const [locks, manualBlock, settings] = await Promise.all([
-    listActiveLocks(),
-    evaluateManualTradingBlock(now),
-    getRiskSettings(),
-  ]);
-  const globalCandidates: Block[] = locks.map((l) => ({
-    type: l.type as BlockType,
-    reason: l.reason,
-    until: l.until,
-    symbol: l.symbol ?? undefined,
-  }));
-  if (manualBlock) {
-    globalCandidates.push(manualBlock);
+  const { locks, settings } = await resolveLocks(now);
+  const dayKey = getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes);
+  if (disabledSymbols(dayKey).includes(symbol)) {
+    throw new RiskBlockedError("Во вторник WLD недоступен для открытия сделок.");
   }
-  const dayOffBlock = buildDayOffBlock(
-    now,
-    getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes),
-    settings,
-  );
-  if (dayOffBlock) {
-    globalCandidates.push(dayOffBlock);
-  }
-  const effective = pickEffectiveBlock(globalCandidates);
+  const effective = pickEffectiveBlock(locks);
   if (effective) {
     throw new RiskBlockedError(effective.reason, effective.until);
   }
@@ -259,6 +243,14 @@ export async function checkCanOpenTrade(
   const assetLock = locks.find((l) => l.type === "asset_sl_today" && l.symbol === symbol);
   if (assetLock) {
     throw new RiskBlockedError(assetLock.reason, assetLock.until);
+  }
+
+  const preparation = await readPreparationStatus(settings, now);
+  if (assessmentDay !== preparation.day) {
+    throw new RiskBlockedError("Начался новый торговый день. Оцени вход заново.");
+  }
+  if (preparation.required) {
+    throw new RiskBlockedError("Сначала пройди подготовку к торговле");
   }
 
   if (credentials) {
@@ -280,6 +272,7 @@ export async function checkCanOpenTrade(
       );
     }
   }
+  return Date.parse(preparation.resetAt);
 }
 
 /**
@@ -292,11 +285,11 @@ export async function checkCanOpenTrade(
 export const RISK_SIZE_TOLERANCE_RATIO = 0.08;
 
 /** Бросает RiskBlockedError, если риск сделки выходит за пределы ±допуск от 1R текущего уровня. */
-export async function checkVolumeRisk(currentPrice: number, slPrice: number, quantity: number): Promise<void> {
+export async function checkVolumeRisk(currentPrice: number, slPrice: number, quantity: number, acceptedRiskUsd: number): Promise<void> {
   const [stateRow, levels] = await Promise.all([getOrCreateRiskState(), listRiskLevelDefs()]);
   const levelDef = getLevelDef(levels, stateRow.currentLevel);
-  if (!levelDef) {
-    return;
+  if (!levelDef || levelDef.riskUsd !== acceptedRiskUsd) {
+    throw new RiskBlockedError("Плановый риск изменился. Оцени вход заново.");
   }
 
   const toleranceRatio = riskSizeToleranceRatio(stateRow.currentLevel);
@@ -470,6 +463,8 @@ function firstTradeOfDay(
  */
 function toOutcomeDays(
   trades: {
+    id: number;
+    rrPreset: string | null;
     closedAt: Date | string | null;
     closeReason: string | null;
     entryPrice: string | null;
@@ -479,8 +474,8 @@ function toOutcomeDays(
     statsOutcome: string | null;
   }[],
   settings: { resetHour: number; tzOffsetMinutes: number },
-): OutcomeDay[] {
-  const byDay = new Map<string, { closedAtMs: number; outcome: TradeOutcome }[]>();
+): RiskDay[] {
+  const byDay = new Map<string, (ClosedResult & { closedAtMs: number; id: number })[]>();
   for (const trade of trades) {
     if (!trade.closedAt) continue;
     const closedAt = new Date(trade.closedAt);
@@ -488,16 +483,21 @@ function toOutcomeDays(
     if (!Number.isFinite(closedAtMs)) continue;
     const dayKey = getTradingDayKey(closedAt, settings.resetHour, settings.tzOffsetMinutes);
     const list = byDay.get(dayKey) ?? [];
-    list.push({ closedAtMs, outcome: outcomeOfTrade(trade) });
+    list.push({
+      closedAtMs, id: trade.id, outcome: outcomeOfTrade(trade),
+      resultR: Number(trade.resultR), rrPreset: trade.rrPreset,
+    });
     byDay.set(dayKey, list);
   }
   return [...byDay.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([dayKey, items]) => ({
-      dayKey,
-      outcomes: items.sort((a, b) => a.closedAtMs - b.closedAtMs).map((item) => item.outcome),
-    }));
+    .map(([dayKey, items]) => {
+      const results = items.sort((a, b) => a.closedAtMs - b.closedAtMs || a.id - b.id);
+      return { dayKey, results, outcomes: results.map(item => item.outcome) };
+    });
 }
+
+type RiskDay = OutcomeDay & { results: ClosedResult[] };
 
 type RiskSettingsLike = {
   cooldownMinutes: number;
@@ -515,16 +515,20 @@ function buildManagedBlocks(input: {
   /** Исход последней закрытой сделки — после тейка кулдауна нет (см. evaluateCooldownBlock). */
   lastTradeOutcome: TradeOutcome | null;
   /** Вся история закрытых сделок по дням (toOutcomeDays) — вход правил #20 и #21. */
-  historyDays: OutcomeDay[];
+  historyDays: RiskDay[];
   /** Первая закрытая сделка текущего дня — вход правил #22, #23 и #24; null — сделок ещё нет. */
   firstTradeToday: { outcome: TradeOutcome; resultR: number; offPlan: boolean } | null;
   slSymbols: string[];
   settings: RiskSettingsLike;
 }): Block[] {
-  // Ключ дня нужен правилу #16 (ПН/ПТ — один стоп): лимит считается от дня недели самого
+  // Лимит считается от дня недели самого
   // ТОРГОВОГО дня, а не календарного — ночь до 07:00 ещё относится к вчерашнему.
   const dayKey = getTradingDayKey(input.now, input.settings.resetHour, input.settings.tzOffsetMinutes);
-  const blocks: Block[] = evaluateDailyLimitBlocks(input.now, input.counters, input.settings, dayKey);
+  const today = input.historyDays.find(day => day.dayKey === dayKey);
+  const outcomes = today?.outcomes ?? [];
+  const blocks = evaluateDailyLimitBlocks(input.now, { ...input.counters, outcomes }, input.settings, dayKey);
+  const thursday = evaluateThursdayTakes(input.now, dayKey, today?.results ?? [], input.settings);
+  if (thursday) blocks.push(thursday);
   // Выходные после серий (правила #20 и #21, risk/streakDaysOff.ts): день закрыт и
   // следующий тоже. Чистый пересчёт из истории при каждой сборке, без хранимого состояния.
   const takeStreakBlock = buildStreakDayOffBlock(

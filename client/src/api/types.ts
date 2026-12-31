@@ -119,6 +119,7 @@ export type RiskLock = {
 };
 
 export type RiskSnapshot = {
+  preparation: import("../../../shared/preparation").PreparationStatus | null;
   currentLevel: number;
   levelRiskUsd: number;
   accumulatedR: number;
@@ -129,6 +130,7 @@ export type RiskSnapshot = {
   activeLocks: RiskLock[];
   /** Per-asset стопы дня — форма остаётся, вход в эти активы запрещён. */
   assetSlLocks: RiskLock[];
+  disabledSymbols: string[];
   /** Максимальный R/R тейка: 2 после стопа (правило #11), null — без ограничения. */
   maxTpRatio: number | null;
   /** Незакрытые выводы прибыли по уровням (правило #12) — пока не пусто, торговля закрыта. */
@@ -318,6 +320,11 @@ export type PagedTrades = {
 };
 
 export type TradeInsights = {
+  strategyOutcomes: {
+    model: import("../../../server/src/risk/entryAssessment").EntryAssessment["model"];
+    tpCount: number;
+    total: number;
+  }[];
   /** Все часы открытия с хотя бы одной закрытой сделкой: доля тейков, по номеру часа ↑. */
   hourlyOutcomes: { hour: number; tpCount: number; total: number }[];
 };

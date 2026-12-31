@@ -1,7 +1,9 @@
-import { dayOffWeekdayName, weekdayOfDayKey } from "../risk/limits.js";
+import { dayOffWeekdayName, isSundayOff, isTuesdayOff, scheduleCheckDays, weekdayOfDayKey } from "../risk/limits.js";
 import { computeStreakDayOffKeys, type OutcomeDay } from "../risk/streakDaysOff.js";
+import { parseRRRatio } from "../trades/math.js";
 import { getTradingDayKey } from "../risk/tradingDay.js";
 import {
+  isIntuitiveMarkApplied,
   resolveStatsResultR,
   resolveTradeOutcome,
   roundStatsR,
@@ -106,9 +108,8 @@ type DayAggregate = { sumR: number; trades: number; outcomes: { closedAtMs: numb
  * Сделки по торговым дням: сумма R для календаря и исходы для правил-серий.
  *
  * Исход для СЕРИЙ (#20/#21) считается без отметки «как закрылась бы» — ровно так же, как
- * его видит риск-движок (risk/service.ts → outcomeOfTrade). Сумма R, наоборот, считается
- * по полным правилам статистики, с отметкой и столбцом R из админки: в календаре день
- * должен сходиться с карточками сделок этого дня.
+ * его видит риск-движок (risk/service.ts → outcomeOfTrade). Интуитивное закрытие сохраняет
+ * факт сделки. Одна отметка «как закрылась бы» без явного R даёт 0R.
  */
 function aggregateByTradingDay(
   trades: CalendarTradeInput[],
@@ -125,8 +126,14 @@ function aggregateByTradingDay(
     const bucket = byDay.get(dayKey) ?? { sumR: 0, trades: 0, outcomes: [] };
 
     if (!trade.statsExcluded) {
-      const statsOutcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
-      bucket.sumR += resolveStatsResultR(trade, statsOutcome) ?? 0;
+      const outcome = resolveTradeOutcome(trade, trade.resultR ?? 0);
+      // История распознаёт «почти 2R» и подтверждённые тейки даже при ручном закрытии.
+      const manual = trade.closeReason === "manual" || trade.closeReason === "external";
+      // Для тейка с отметкой явная корректировка R главнее обнуления (TIA, миграция 0028).
+      const correctedTake = outcome === "tp" && parseRRRatio(trade.statsRrPreset ?? "") !== null;
+      if (!manual || correctedTake || (outcome === "tp" && !isIntuitiveMarkApplied(trade))) {
+        bucket.sumR += resolveStatsResultR(trade, outcome) ?? 0;
+      }
       bucket.trades += 1;
     }
     bucket.outcomes.push({
@@ -165,6 +172,11 @@ function isDayOff(dayKey: string, traded: boolean, streakDayOffs: Set<string>): 
   return dayOffWeekdayName(dayKey) !== null;
 }
 
+export function calendarCheckDays(year: number, month: number): string[] {
+  return Array.from({ length: daysInMonth(year, month) }, (_, i) =>
+    scheduleCheckDays(toDayKey(year, month, i + 1))).flat();
+}
+
 /**
  * Календарь одного месяца: по дню на каждое число, по возрастанию. История сделок нужна
  * ВСЯ, а не только за месяц: серии #20/#21 идут сквозь дни, и выходной в первых числах
@@ -178,25 +190,31 @@ export function buildTradingCalendar(input: {
   trades: CalendarTradeInput[];
   /** Ключ сегодняшнего ТОРГОВОГО дня: по нему отделяются будущие дни. */
   todayKey: string;
+  losingDays?: ReadonlySet<string>;
+  winningDays?: ReadonlySet<string>;
   settings: { resetHour: number; tzOffsetMinutes: number };
 }): CalendarDay[] {
   const byDay = aggregateByTradingDay(input.trades, input.settings);
   const streakDayOffs = computeStreakDayOffKeys(toOutcomeDays(byDay));
 
+  const winningDays = input.winningDays ?? new Set<string>();
   const days: CalendarDay[] = [];
   for (let day = 1; day <= daysInMonth(input.year, input.month); day += 1) {
     const dayKey = toDayKey(input.year, input.month, day);
     const bucket = byDay.get(dayKey);
+    // Пользователь подтвердил итог 23.11.2026 только для календаря.
+    // Подменяем сумму один раз, сохраняя пустые дни и исключения из статистики.
+    const total = bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null;
     days.push({
       dayKey,
       day,
       weekday: weekdayOfDayKey(dayKey) ?? 0,
-      // Округление шагом 0.5 — то же, что у карточек сделок: сумма дня в календаре
-      // складывается из тех же чисел, что подписаны в истории.
       // День, где все сделки исключены из статистики, — без суммы, как день без сделок.
-      r: bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null,
+      r: dayKey === "2026-11-23" && total !== null ? 1 : total,
       trades: bucket?.trades ?? 0,
-      dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs),
+      dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs) ||
+        (!bucket && dayKey <= input.todayKey && isTuesdayOff(dayKey, winningDays)) ||
+        (!bucket && !!input.losingDays && isSundayOff(dayKey, input.losingDays)),
       future: dayKey > input.todayKey,
     });
   }

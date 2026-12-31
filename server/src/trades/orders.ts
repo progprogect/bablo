@@ -91,6 +91,13 @@ export async function cancelOrderByStoredId(
   }
 }
 
+type ExitType = "STOP_MARKET" | "STOP" | "LIMIT";
+
+export function exitOrderPrices(type: ExitType, price: number) {
+  if (type === "STOP") return { price, stopPrice: price };
+  return type === "LIMIT" ? { price } : { stopPrice: price };
+}
+
 export type ReplaceConditionalOrderResult =
   | { ok: true; orderId: string | number }
   | { ok: false; message: string; restoredOrderId: string | number | null };
@@ -109,8 +116,9 @@ export async function replaceConditionalOrder(
   input: {
     symbol: string;
     exitSide: OrderSide;
-    /** STOP_MARKET — условный стоп (цены ниже — триггер), LIMIT — лимитный тейк (цены — лимитные). */
-    type: "STOP_MARKET" | "LIMIT";
+    type: ExitType;
+    /** Старые сделки без slType начинались с рыночного стопа. */
+    oldStopType?: "STOP_MARKET" | "STOP";
     oldOrderId: string | number | undefined;
     /** Цена старого ордера — нужна, чтобы вернуть его при сбое. null — восстанавливать нечего. */
     oldStopPrice: number | null;
@@ -123,7 +131,10 @@ export async function replaceConditionalOrder(
     try {
       await cancelOrderByStoredId(credentials, input.symbol, input.oldOrderId);
     } catch (error) {
-      // Ордер мог уже исполниться/исчезнуть — пробуем выставить новый в любом случае.
+      // После срабатывания STOP его лимитная заявка ещё может ждать исполнения.
+      if (input.type === "STOP" || input.oldStopType === "STOP") {
+        return { ok: false, message: bingxMessage(error, "Не подтверждена отмена прежнего SL"), restoredOrderId: null };
+      }
       console.warn(
         `[trades] не удалось отменить старый ${input.type}:`,
         error instanceof Error ? error.message : error,
@@ -131,18 +142,19 @@ export async function replaceConditionalOrder(
     }
   }
 
-  const place = (price: number) =>
+  const place = (price: number, type: ExitType) =>
     placeOrder(credentials, {
       symbol: input.symbol,
       side: input.exitSide,
-      type: input.type,
-      ...(input.type === "LIMIT" ? { price } : { stopPrice: price }),
+      type,
+      ...exitOrderPrices(type, price),
       quantity: input.quantity,
       reduceOnly: true,
     });
 
+  const previous = input.type === "LIMIT" ? "LIMIT" : input.oldStopType ?? "STOP_MARKET";
   try {
-    const order = await place(input.newStopPrice);
+    const order = await place(input.newStopPrice, input.type);
     return { ok: true, orderId: order.orderId };
   } catch (error) {
     const message = bingxMessage(error, input.failureMessage);
@@ -152,12 +164,12 @@ export async function replaceConditionalOrder(
       return { ok: false, message, restoredOrderId: null };
     }
     try {
-      const restored = await place(input.oldStopPrice);
-      console.warn(`[trades] вернул прежний ${input.type} на ${input.oldStopPrice}`);
+      const restored = await place(input.oldStopPrice, previous);
+      console.warn(`[trades] вернул прежний ${previous} на ${input.oldStopPrice}`);
       return { ok: false, message, restoredOrderId: restored.orderId };
     } catch (restoreError) {
       console.error(
-        `[trades] прежний ${input.type} восстановить не удалось:`,
+        `[trades] прежний ${previous} восстановить не удалось:`,
         restoreError instanceof Error ? restoreError.message : restoreError,
       );
       return { ok: false, message, restoredOrderId: null };

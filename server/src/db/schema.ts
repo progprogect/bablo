@@ -1,3 +1,5 @@
+import type { EntryAssessment } from "../risk/entryAssessment.js";
+import type { Guide } from "../../../shared/preparation.js";
 import {
   boolean,
   date,
@@ -57,6 +59,14 @@ export const riskLocks = pgTable("risk_locks", {
   until: timestamp("until", { withTimezone: true }).notNull(),
   /** Для asset_sl_today — символ (TIA-USDT); у глобальных локов null. */
   symbol: text("symbol"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Журнал разовых исключений. Исходные ограничения остаются на месте. */
+export const lockExceptions = pgTable("lock_exceptions", {
+  key: text("key").primaryKey(),
+  reason: text("reason").notNull(),
+  expires: timestamp("expires", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -136,6 +146,7 @@ export const trades = pgTable("trades", {
   resultPct: numeric("result_pct", { precision: 10, scale: 4 }),
   mfePrice: numeric("mfe_price", { precision: 20, scale: 8 }),
   beCrossed: boolean("be_crossed").notNull().default(false),
+  entryAssessment: jsonb("entry_assessment").$type<EntryAssessment>(),
   bingxOrderIds: jsonb("bingx_order_ids"),
   signals: jsonb("signals"),
 });
@@ -295,4 +306,19 @@ export const levelWithdrawals = pgTable("level_withdrawals", {
   externalId: text("external_id"),
   /** Ссылка на корректировку баланса: вывод уменьшает депозит, и месячные % это учитывают. */
   equityAdjustmentId: integer("equity_adjustment_id"),
+});
+
+export const preparation = pgTable("preparation", {
+  id: integer("id").primaryKey(),
+  guide: jsonb("guide").$type<Guide>().notNull(),
+  draft: jsonb("draft").$type<Guide>(),
+  version: integer("version").notNull().default(0),
+  revision: integer("revision").notNull().default(0),
+  checkedDay: text("checked_day"),
+});
+
+export const preparationImages = pgTable("preparation_images", {
+  id: text("id").primaryKey(),
+  jpeg: text("jpeg").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

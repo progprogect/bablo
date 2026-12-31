@@ -1,6 +1,6 @@
 import { gt, inArray } from "drizzle-orm";
 import { getDb } from "../client.js";
-import { riskLocks } from "../schema.js";
+import { lockExceptions, riskLocks } from "../schema.js";
 import type { Block, BlockType } from "../../risk/limits.js";
 
 export type RiskLockRow = typeof riskLocks.$inferSelect;
@@ -64,16 +64,22 @@ export async function createLock(block: Block): Promise<void> {
  */
 export async function replaceManagedLocks(blocks: Block[]): Promise<void> {
   const db = getDb();
-  await db.delete(riskLocks).where(inArray(riskLocks.type, [...MANAGED_TYPES, ...RETIRED_TYPES]));
-  if (blocks.length === 0) {
-    return;
-  }
-  await db.insert(riskLocks).values(
-    blocks.map((b) => ({
-      type: b.type,
-      reason: b.reason,
-      until: b.until,
-      symbol: b.symbol ?? null,
-    })),
-  );
+  await db.transaction(async (tx) => {
+    await tx.delete(riskLocks).where(inArray(riskLocks.type, [...MANAGED_TYPES, ...RETIRED_TYPES]));
+    if (blocks.length) {
+      await tx.insert(riskLocks).values(blocks.map(({ type, reason, until, symbol }) => ({
+        type, reason, until, symbol: symbol ?? null,
+      })));
+    }
+  });
+}
+
+export function listLockExceptions(now: Date) {
+  return getDb().select().from(lockExceptions).where(gt(lockExceptions.expires, now));
+}
+
+export async function insertLockException(key: string, reason: string, expires: Date) {
+  const rows = await getDb().insert(lockExceptions).values({ key, reason, expires })
+    .onConflictDoNothing().returning({ key: lockExceptions.key });
+  return rows.length === 1;
 }

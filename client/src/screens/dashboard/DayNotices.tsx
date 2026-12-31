@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DayNotice } from "../../api/types";
 
 /**
@@ -5,8 +6,8 @@ import type { DayNotice } from "../../api/types";
  * день недели с одним стопом (правило #16) и час, который вот-вот откроется после ручной
  * блокировки. Текст целиком приходит с сервера (risk/dayNotices.ts) — здесь только вид.
  *
- * Скрыть их нельзя НАМЕРЕННО: это не оповещение «посмотрел и закрыл», а условие дня, и
- * висеть оно должно ровно до сброса дня. Поэтому ни крестика, ни кнопки «понятно».
+ * После закрытия торгового дня по итогам сделок Dashboard скрывает уведомления
+ * до снятия блокировки. Короткая пауза оставляет их видимыми.
  *
  * Геометрия повторяет карточку уровня и кнопку паузы: px-4 py-2.5, кружок иконки h-9 w-9,
  * gap-3 — единая стилистика дашборда.
@@ -39,7 +40,7 @@ const TONES: Record<DayNotice["tone"], { card: string; icon: string; title: stri
   },
 };
 
-export function DayNotices({ notices }: { notices: DayNotice[] }) {
+export function DayNotices({ notices, dayOffTimer }: { notices: DayNotice[]; dayOffTimer?: ReactNode }) {
   if (notices.length === 0) return null;
 
   return (
@@ -60,6 +61,7 @@ export function DayNotices({ notices }: { notices: DayNotice[] }) {
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className={`text-sm font-medium ${tone.title}`}>{notice.title}</span>
               <span className={`text-[11px] leading-tight ${tone.detail}`}>{notice.detail}</span>
+              {notice.id === "day-off" && dayOffTimer}
             </span>
           </div>
         );

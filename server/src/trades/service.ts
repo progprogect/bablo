@@ -1,3 +1,5 @@
+import { parseAssessment } from "../risk/entryAssessment.js";
+import { canChangeTp } from "./tpChangeWindow.js";
 import {
   EXCHANGE_ERROR_STATUS,
   ensureOneWayMode,
@@ -26,7 +28,7 @@ import { eventBus } from "../events/bus.js";
 import { sendTradeClosedPush } from "../push/service.js";
 import { collectTradeMarketData } from "../journal/marketData.js";
 import { bingxMessage, cancelOrderByStoredId, logBingxFailure, replaceConditionalOrder } from "./orders.js";
-import { startTrailingSlWatch, stopTrailingSlWatch } from "./trailingSlWatcher.js";
+import { startTrailingSlWatch, stopTrailingSlWatch, serializeOrderChange } from "./trailingSlWatcher.js";
 import {
   checkCanOpenTrade,
   checkVolumeRisk,
@@ -35,7 +37,7 @@ import {
   resyncTradingDayRisk,
   RiskBlockedError,
 } from "../risk/service.js";
-import { isTpRatioAllowed, MAX_RR_AFTER_STOP } from "../risk/limits.js";
+import { buildInterventionBlock, isInterventionClose, isTpRatioAllowed, MAX_RR_AFTER_STOP } from "../risk/limits.js";
 import {
   checkStopDistance,
   stopDistanceLimitsFrom,
@@ -43,6 +45,7 @@ import {
 } from "../risk/stopDistance.js";
 import { startTracking, stopTracking } from "../tracker/activeTradeTracker.js";
 import {
+  computeReplacementTp,
   computePartialTpQuantity,
   computeRemainderQuantity,
   computeResultFromPrices,
@@ -111,6 +114,7 @@ async function getActiveAssetOrThrow(symbol: string): Promise<Asset> {
 }
 
 export type OpenTradeInput = {
+  assessment: unknown;
   symbol: string;
   side: TradeSide;
   quantity: number;
@@ -136,7 +140,7 @@ export type OpenTradeResult = {
  *
  * Поменять цель после открытия можно кнопками в карточке сделки
  * (`changeTakeProfitPreset`), поэтому автоматический выбор ничего не запирает: у шорта
- * рядом стоят 1R и 3R, у лонга — 2R и 3R.
+ * рядом стоят 1R, 1.9R и 3R, у лонга — 1.9R, 2R и 3R.
  */
 export const AUTO_TP_PRESET: Record<TradeSide, string> = {
   long: "1/1",
@@ -150,6 +154,10 @@ export const AUTO_TP_PRESET: Record<TradeSide, string> = {
  * (позиция уже реальна), об этом явно сообщается вызывающей стороне.
  */
 export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult> {
+  const assessment = parseAssessment(input.assessment);
+  if (!assessment) {
+    throw new TradeError("Пройди оценку входа заново. Выбери модель, отметь все три пункта и проверь, что SL не выше 30%.", 409);
+  }
   if (!(input.quantity > 0)) {
     throw new TradeError("Объём позиции должен быть больше нуля");
   }
@@ -165,8 +173,9 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
   // Credentials нужны здесь же — проверка захватывает не только БД, но и реальные
   // позиции на BingX (см. checkCanOpenTrade), чтобы не открыть вторую позицию
   // параллельно с уже открытой вручную на бирже.
+  let entryValidUntil: number;
   try {
-    await checkCanOpenTrade(credentials, input.symbol);
+    entryValidUntil = await checkCanOpenTrade(credentials, input.symbol, assessment.day);
   } catch (error) {
     if (error instanceof RiskBlockedError) {
       throw new TradeError(error.message, 409);
@@ -206,7 +215,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
   }
 
   try {
-    await checkVolumeRisk(currentPrice, input.slPrice, input.quantity);
+    await checkVolumeRisk(currentPrice, input.slPrice, input.quantity, assessment.riskUsd);
   } catch (error) {
     if (error instanceof RiskBlockedError) {
       throw new TradeError(error.message);
@@ -238,6 +247,11 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
 
   const entrySide: OrderSide = input.side === "long" ? "BUY" : "SELL";
   const exitSide: OrderSide = input.side === "long" ? "SELL" : "BUY";
+
+  // Пока настраивали плечо и сверяли позицию, торговый день мог смениться.
+  if (Date.now() >= entryValidUntil) {
+    throw new TradeError("Начался новый торговый день. Проверь условия входа заново.", 409);
+  }
 
   let marketOrderId: string | number;
   try {
@@ -295,6 +309,7 @@ export async function openTrade(input: OpenTradeInput): Promise<OpenTradeResult>
 
   try {
     const trade = await createTrade({
+      entryAssessment: assessment,
       symbol: asset.symbol,
       side: input.side,
       quantity: input.quantity,
@@ -525,7 +540,7 @@ export async function setTakeProfit(tradeId: number, input: SetTakeProfitInput):
     if (!updated) {
       throw new Error("update returned null");
     }
-    // Полный тейк 1/3 или 1/4 без частичной фиксации — включаем трейлинг-лестницу SL
+    // Полный тейк 1/1.9, 1/2, 1/3 или 1/4 без частичной фиксации — включаем трейлинг-лестницу SL
     // (иначе вызов сам её выключит: пресет вне лестницы или появилась частичная).
     startTrailingSlWatch(updated);
     // Тейк — изменение сделки, как и все остальные: без сигнала открытый экран мог
@@ -590,13 +605,17 @@ export async function finalizeTradeClose(
   }
 
   const closedAt = new Date();
+  const intervention = isInterventionClose(input.closeReason)
+    ? buildInterventionBlock(closedAt, await getRiskSettings())
+    : null;
   const updated = await closeTradeIfActive(tradeId, {
+    intervention,
     closedAt,
     closeReason: input.closeReason,
     closePrice: input.closePrice,
     resultR,
     resultPct,
-  }).catch(() => null);
+  });
   if (!updated) {
     // Сделку уже закрыл другой путь (гонка ручного закрытия и авто-детекта) — статистику
     // риск-движка трогать повторно не нужно, она уже учтена тем, кто выиграл гонку.
@@ -1088,6 +1107,7 @@ export async function moveStopLossAfterPartial(
     symbol: trade.symbol,
     exitSide,
     type: "STOP_MARKET",
+    oldStopType: orderIds.slType === "STOP" ? "STOP" : "STOP_MARKET",
     oldOrderId: orderIds.sl,
     oldStopPrice: trade.slPrice !== null ? Number(trade.slPrice) : null,
     newStopPrice: decision.newSlPrice,
@@ -1108,7 +1128,7 @@ export async function moveStopLossAfterPartial(
 
   await updateTrade(trade.id, {
     slPrice: decision.newSlPrice,
-    bingxOrderIds: { ...orderIds, sl: moved.orderId },
+    bingxOrderIds: { ...orderIds, sl: moved.orderId, slType: "STOP_MARKET" },
   });
   eventBus.emitTyped("refresh", { reason: "trade.slMovedAfterPartial" });
   return { moved: true, warning: null };
@@ -1155,6 +1175,10 @@ export async function repairActiveTradeSlAfterPartial(): Promise<{
 export async function applyNightTakeProfitForActiveTrade(
   now: Date = new Date(),
 ): Promise<{ attempted: boolean; applied: boolean; warning: string | null }> {
+  return serializeOrderChange(() => applyNightRule(now));
+}
+
+async function applyNightRule(now: Date) {
   const trade = await getActiveTrade();
   if (!trade) {
     return { attempted: false, applied: false, warning: null };
@@ -1200,6 +1224,7 @@ export async function applyNightTakeProfitForActiveTrade(
       symbol: trade.symbol,
       exitSide,
       type: "STOP_MARKET",
+      oldStopType: orderIds.slType === "STOP" ? "STOP" : "STOP_MARKET",
       oldOrderId: orderIds.sl,
       oldStopPrice: trade.slPrice !== null ? Number(trade.slPrice) : null,
       newStopPrice: decision.newSlPrice,
@@ -1221,7 +1246,7 @@ export async function applyNightTakeProfitForActiveTrade(
     await updateTrade(trade.id, {
       slPrice: decision.newSlPrice,
       nightTpAppliedAt: now,
-      bingxOrderIds: { ...orderIds, sl: moved.orderId },
+      bingxOrderIds: { ...orderIds, sl: moved.orderId, slType: "STOP_MARKET" },
     });
     eventBus.emitTyped("refresh", { reason: "trade.nightSlMoved" });
     return { attempted: true, applied: true, warning: null };
@@ -1286,7 +1311,7 @@ export async function applyNightTakeProfitForActiveTrade(
  * автоматическими 2R у шорта). Набор узкий намеренно: это быстрые кнопки у открытой
  * позиции, а не полноценный выбор цели — его место на шаге 2 при открытии.
  */
-export const TP_CHANGE_PRESETS = ["1/1", "1/2", "1/3"] as const;
+export const TP_CHANGE_PRESETS = ["1/1", "1/1.9", "1/2", "1/3"] as const;
 
 export type ChangeTakeProfitResult = {
   trade: Trade;
@@ -1303,14 +1328,17 @@ export type ChangeTakeProfitResult = {
  * основной тейк стоит на остатке — и новый должен встать на него же, иначе reduceOnly-
  * ордер окажется больше позиции.
  *
- * Цена считается от ФАКТИЧЕСКОЙ цены входа и текущего стопа — тех же чисел, что видит
- * карточка сделки. `tpPriceInitial` при этом не трогается: это план входа, и статистика
+ * Цена считается от входа и исходного риска, даже если стоп уже подтянут. `tpPriceInitial` при этом не трогается: это план входа, и статистика
  * «куда целились изначально» должна остаться honest.
  */
 export async function changeTakeProfitPreset(
   tradeId: number,
   rrPreset: string,
 ): Promise<ChangeTakeProfitResult> {
+  return serializeOrderChange(() => replaceTpPreset(tradeId, rrPreset));
+}
+
+async function replaceTpPreset(tradeId: number, rrPreset: string): Promise<ChangeTakeProfitResult> {
   const trade = await getTradeById(tradeId);
   if (!trade || trade.status !== "active") {
     throw new TradeError("Активная сделка не найдена", 404);
@@ -1319,7 +1347,7 @@ export async function changeTakeProfitPreset(
     throw new TradeError("Тейк ещё не выставлен — задайте его на шаге 2");
   }
   if (!(TP_CHANGE_PRESETS as readonly string[]).includes(rrPreset)) {
-    throw new TradeError("Этим действием тейк можно поменять только на 1R, 2R или 3R");
+    throw new TradeError("Этим действием тейк можно поменять только на 1R, 1.9R, 2R или 3R");
   }
   const ratio = parseRRRatio(rrPreset);
   if (ratio === null || !isSelectableTpPreset(rrPreset)) {
@@ -1341,7 +1369,7 @@ export async function changeTakeProfitPreset(
     );
   }
 
-  const newTpPrice = computeTakeProfitPrice(entryPrice, slPrice, side, ratio);
+  const newTpPrice = computeReplacementTp(entryPrice, slPrice, side, ratio, Number(trade.riskUsd), Number(trade.quantity));
   if (!isValidTakeProfit(entryPrice, newTpPrice, side)) {
     throw new TradeError(side === "long" ? "TP должен быть выше цены входа" : "TP должен быть ниже цены входа");
   }
@@ -1360,6 +1388,10 @@ export async function changeTakeProfitPreset(
       : totalQuantity;
 
   const exitSide: OrderSide = side === "long" ? "SELL" : "BUY";
+  // Проверка перед заменой ордера. Первичная постановка и автоматика идут отдельно.
+  if (!canChangeTp(trade.openedAt, Date.now())) {
+    throw new TradeError("Изменить тейк можно только в первые 15 минут после открытия сделки", 409);
+  }
   const replaced = await replaceConditionalOrder(credentials, {
     symbol: trade.symbol,
     exitSide,
@@ -1385,11 +1417,13 @@ export async function changeTakeProfitPreset(
   const updated = await updateTrade(trade.id, {
     tpPrice: newTpPrice,
     rrPreset,
+    trailSlAppliedR: null,
     bingxOrderIds: { ...orderIds, tp: replaced.orderId },
   });
   if (!updated) {
     throw new TradeError("Сделка не найдена", 404);
   }
+  startTrailingSlWatch(updated);
   eventBus.emitTyped("refresh", { reason: "trade.tpChanged" });
   return { trade: updated, warning: null };
 }

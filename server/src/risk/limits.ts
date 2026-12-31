@@ -1,8 +1,10 @@
+import { REGRET_PAUSE_MINUTES } from "./entryAssessment.js";
 import type { TradeOutcome } from "../history/outcome.js";
-import { getLocalHour, getNextResetAt } from "./tradingDay.js";
+import { getLocalHour, getNextResetAt, getTradingDayKey } from "./tradingDay.js";
 
 export type BlockType =
   | "cooldown"
+  | "intuitive_intervention"
   /**
    * Ручная блокировка торговли (risk/manualBlocks.ts): закрытый час суток или
    * запланированное окно. Единственный тип, который НЕ хранится в risk_locks: часы
@@ -15,6 +17,7 @@ export type BlockType =
    * manual_block, в risk_locks не хранится — выводится из кода и ключа торгового дня.
    */
   | "weekday_day_off"
+  | "tuesday_limit"
   /**
    * Добровольная пауза «поберечь депозит» — единственный лок, который пользователь ставит
    * себе сам кнопкой на дашборде (раньше — ответом на поп-ап про состояние, убран
@@ -32,7 +35,7 @@ export type BlockType =
   | "daily_loss"
   | "daily_stop_losses"
   /**
-   * Лимит тейков дня исчерпан. С 25.10.2026 бывает только в ПН и ПТ (правило #16):
+   * Лимит тейков дня исчерпан в ПН, ВС (#16) или ЧТ (#26):
    * в обычные дни тейки день не закрывают вовсе.
    */
   | "daily_take_profits"
@@ -66,6 +69,23 @@ export type Block = {
   symbol?: string;
 };
 
+// Только при переходе active → closed. Разметка истории и финансовый итог не влияют.
+export function isInterventionClose(reason: string): boolean {
+  return reason === "manual" || reason === "external";
+}
+
+export function buildInterventionBlock(
+  closedAt: Date,
+  { resetHour, tzOffsetMinutes }: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+): Block {
+  const tomorrow = getNextResetAt(closedAt, resetHour, tzOffsetMinutes);
+  return {
+    type: "intuitive_intervention",
+    reason: "Интуитивное вмешательство не даёт преимуществ на дистанции, а наоборот приводит к тильту и дополнительным убыткам.",
+    until: getNextResetAt(tomorrow, resetHour, tzOffsetMinutes),
+  };
+}
+
 export function isGlobalBlock(block: { type: string }): boolean {
   return block.type !== "asset_sl_today";
 }
@@ -89,17 +109,19 @@ export type DailyLimitCounters = {
   sumR: number;
   slCount: number;
   tpCount: number;
+  /** По времени закрытия, только за текущий торговый день. */
+  outcomes: readonly TradeOutcome[];
 };
 
 /**
  * Сколько сделок за день, закрытых по стопу, блокируют торговлю до следующего дня —
- * независимо от суммы R и от того, шли эти сделки подряд или нет.
+ * в среду и четверг нужны два последовательных стопа.
  */
 export const DAILY_STOP_LOSS_LIMIT = 2;
 
 /**
  * День недели с ужесточённым дневным лимитом. `takeClosesDay` — закрывает ли день ещё и
- * первый тейк: в ПН, ВТ и ПТ закрывает (правило #16), в СБ нет — там день закрывает
+ * первый тейк: в ПН, ВТ и ВС закрывает (правило #16), в СБ нет — там день закрывает
  * только стоп (правило #17).
  */
 export type WeekdayLimitRule = {
@@ -112,96 +134,102 @@ export type WeekdayLimitRule = {
    */
   inDay: string;
   takeClosesDay: boolean;
+  offPlanClosesDay?: boolean;
 };
 
-/**
- * Дни недели, в которые дневной лимит жёстче обычного. Ключ — номер дня как у
- * Date#getUTCDay (1 — ПН, 2 — ВТ, 5 — ПТ, 6 — СБ).
- *
- * - **ПН, ВТ и ПТ** (правило #16, 10.10.2026, тейк добавлен 25.10.2026): день закрывает
- *   ОДНА закрытая сделка, всё равно с каким исходом. Начало недели — худшее время
- *   настаивать: рынок ещё не показал характер недели, а в пятницу решения портит фиксация
- *   позиций перед выходными. Поэтому и прибыль здесь забирают сразу. Вторник переехал
- *   сюда 07.12.2026 по просьбе пользователя («ВТ — один тейк первой сделкой и стоп
- *   торговля, как в понедельник»); с 03.12.2026 он жил в группе ниже, с одним стопом.
- * - **СБ** (правило #17, запрос пользователя от 06.11.2026): день закрывает один стоп, а
- *   тейки — не закрывают. Второй заход после стопа чаще всего попытка отыграться;
- *   удачный же день обрывать незачем.
- *
- * Один словарь, а не список отдельно от подписей: добавить день = добавить строку,
- * рассинхрону взяться негде.
- */
+/** Один стоп закрывает день. Тейк и ручное закрытие учитываем независимо. */
 const WEEKDAY_LIMITS: Record<number, WeekdayLimitRule> = {
-  1: { nominative: "понедельник", inDay: "в понедельник", takeClosesDay: true },
-  2: { nominative: "вторник", inDay: "во вторник", takeClosesDay: true },
+  0: { nominative: "воскресенье", inDay: "в воскресенье", takeClosesDay: true },
+  1: { nominative: "понедельник", inDay: "в понедельник", takeClosesDay: true, offPlanClosesDay: true },
+  2: { nominative: "вторник", inDay: "во вторник", takeClosesDay: true, offPlanClosesDay: true },
   6: { nominative: "суббота", inDay: "в субботу", takeClosesDay: false },
 };
 
 /** Сколько стопов — и там, где тейк тоже закрывает день, тейков — закрывают такой день. */
 export const WEEKDAY_SINGLE_LIMIT = 1;
 
-/**
- * Выходные дни недели (правило #19): торговый день закрыт целиком — ни одного входа,
- * независимо от часа, исходов и серий.
- *
- * - **Пятница** (запрос пользователя от 06.11.2026): на краях недели сделки и так
- *   давались тяжелее всего, и вместо «одного результата» (#16) пятница стала выходным.
- * - **Вторник** (запрос пользователя от 07.12.2026): днём раньше он стал закрываться
- *   первым же результатом, как понедельник, а теперь закрыт целиком.
- *
- * `sinceDay` — торговый день, с которого выходной действует, `untilDay` — первый день,
- * когда он УЖЕ НЕ действует. Обе даты нужны не блокировкам (их считают для сегодня), а
- * КАЛЕНДАРЮ: тот красит прошлые дни, и без них все вторники истории стали бы серыми
- * задним числом, а пятницы 06.11–04.12.2026 перестали бы быть серыми, хотя выходными
- * они были. Поэтому даты здесь, рядом с самим правилом, а не в календаре.
- *
- * Пятница вернулась в торговлю 07.12.2026 по просьбе пользователя: вместо выходного в ней
- * теперь действует правило #23 — день закрывает стоп ПЕРВОЙ сделкой
- * (FIRST_STOP_CLOSES_DAY). Запись о выходном осталась с `untilDay`, чтобы прошлые
- * выходные пятницы не пропали из календаря.
- *
- * День берётся торговый, а не календарный: вторничный день длится с 07:00 вторника до
- * 07:00 среды, как и все остальные дни риск-плана.
- *
- * Правило #16 (один результат в ПН, ВТ и ПТ) для пятницы и вторника при этом остаётся в
- * коде, но недостижимо: открыть сделку в эти дни нельзя вовсе. Если выходной когда-нибудь
- * снимут, оно заработает само.
- */
-const DAY_OFF_WEEKDAYS: Record<number, { name: string; sinceDay: string; untilDay?: string }> = {
-  2: { name: "Вторник", sinceDay: "2026-12-08" },
-  5: { name: "Пятница", sinceDay: "2026-11-06", untilDay: "2026-12-07" },
-};
+const TUESDAY_RULE_START = "2026-12-29";
 
-/** Название выходного дня («Вторник») или null, если этот день рабочий. */
-export function dayOffWeekdayName(dayKey: string): string | null {
-  const weekday = weekdayOfDayKey(dayKey);
-  if (weekday === null) return null;
-  const dayOff = DAY_OFF_WEEKDAYS[weekday];
-  if (!dayOff) return null;
-  // Ключи дня — ISO (YYYY-MM-DD), поэтому сравнение строк корректно.
-  if (dayKey < dayOff.sinceDay) return null;
-  if (dayOff.untilDay !== undefined && dayKey >= dayOff.untilDay) return null;
-  return dayOff.name;
+export function mondayForTuesday(dayKey: string): string | null {
+  if (dayKey < TUESDAY_RULE_START || weekdayOfDayKey(dayKey) !== 2) return null;
+  return new Date(Date.parse(dayKey + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
 }
 
-/**
- * Блокировка «сегодня выходной» до сброса дня, или null — день рабочий. Не зависит ни от
- * сделок, ни от счётчиков, поэтому считается на лету рядом с ручными блокировками, а не
- * через пересборку risk_locks.
- */
+export function isTuesdayOff(dayKey: string, winningDays: ReadonlySet<string>): boolean {
+  const monday = mondayForTuesday(dayKey);
+  return monday !== null && !winningDays.has(monday);
+}
+
+export function disabledSymbols(dayKey: string): string[] {
+  return mondayForTuesday(dayKey) ? ["WLD-USDT"] : [];
+}
+
+// Считаем по закрытию, как остальные дневные лимиты, включая безубыток.
+// Последняя сделка доступна сразу, даже пока пересчитываются дневные счётчики.
+export function tuesdayLimit(
+  now: Date, dayKey: string, lastClosedAt: Date | null,
+  config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+): Block | null {
+  if (!mondayForTuesday(dayKey) || !lastClosedAt ||
+      getTradingDayKey(lastClosedAt, config.resetHour, config.tzOffsetMinutes) !== dayKey) return null;
+  return {
+    type: "tuesday_limit",
+    reason: "Сделка вторника закрыта. На сегодня достаточно.",
+    until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
+  };
+}
+
+// Календарь учитывает начало действия каждого правила.
+const DAYS_OFF = [
+  { weekday: 2, name: "Вторник", since: "2026-12-08", before: TUESDAY_RULE_START },
+  { weekday: 5, name: "Пятница", since: "2026-11-06" },
+];
+
+export function dayOffWeekdayName(dayKey: string): string | null {
+  const weekday = weekdayOfDayKey(dayKey);
+  const match = DAYS_OFF.find(
+    (day) => day.weekday === weekday && dayKey >= day.since && (!day.before || dayKey < day.before),
+  );
+  return match?.name ?? null;
+}
+
+// Правило #28. Считаем от ключа торгового дня, включая границы месяца и года.
+export function sundayCheckDays(dayKey: string): string[] {
+  if (dayKey < "2026-12-20" || weekdayOfDayKey(dayKey) !== 0) return [];
+  const sunday = Date.parse(dayKey + "T00:00:00Z");
+  return [4, 3].map(offset => new Date(sunday - offset * 86_400_000).toISOString().slice(0, 10));
+}
+
+export function isSundayOff(dayKey: string, losingDays: ReadonlySet<string>): boolean {
+  return sundayCheckDays(dayKey).some(key => losingDays.has(key));
+}
+
+export function scheduleCheckDays(dayKey: string): string[] {
+  const monday = mondayForTuesday(dayKey);
+  return monday ? [monday] : sundayCheckDays(dayKey);
+}
+
+export const TUESDAY_OFF_DETAIL = "Понедельник завершился без прибыли. Сегодня отдыхаем.";
+export const SUNDAY_OFF_DETAIL = "Среда или четверг этой недели закрылись в минус. Сегодня отдыхаем.";
+
 export function buildDayOffBlock(
   now: Date,
   dayKey: string,
   config: Pick<RiskLimitsConfig, "resetHour" | "tzOffsetMinutes">,
+  losingDays: ReadonlySet<string> = new Set(),
+  winningDays: ReadonlySet<string> = new Set(),
 ): Block | null {
-  const name = dayOffWeekdayName(dayKey);
+  const sundayOff = isSundayOff(dayKey, losingDays);
+  const tuesdayOff = isTuesdayOff(dayKey, winningDays);
+  const name = tuesdayOff ? "Вторник" : sundayOff ? "Воскресенье" : dayOffWeekdayName(dayKey);
+  const detail = tuesdayOff ? TUESDAY_OFF_DETAIL : sundayOff ? SUNDAY_OFF_DETAIL : "Сегодня можно отдохнуть";
   if (name === null) return null;
   return {
     type: "weekday_day_off",
     // Тон подбадривающий намеренно (просьба пользователя от 06.11.2026): выходной — это
     // не наказание и не сорванный день, а возможность отдохнуть, и плашка не должна
     // читаться как запрет. Без названия дня недели в хвосте: день может быть любой.
-    reason: `${name} — выходной. Сегодня можно отдохнуть`,
+    reason: `${name} — выходной. ${detail}`,
     until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
   };
 }
@@ -220,6 +248,7 @@ export function weekdayOfDayKey(dayKey: string): number | null {
 /** Правило дня недели для этого торгового дня; null — обычный день. */
 export function weekdayLimitRule(dayKey: string): WeekdayLimitRule | null {
   const weekday = weekdayOfDayKey(dayKey);
+  if (weekday === 0 && dayKey < "2026-12-13") return null;
   return weekday !== null ? (WEEKDAY_LIMITS[weekday] ?? null) : null;
 }
 
@@ -232,7 +261,7 @@ export function singleStopWeekdayLabel(dayKey: string): string | null {
   return weekdayLimitRule(dayKey)?.inDay ?? null;
 }
 
-/** Лимит стопов дня с учётом дня недели: в ПН, ВТ, ПТ и СБ хватает одного (правила #16, #17). */
+/** Лимит стопов дня с учётом дня недели: в ПН, ВТ, ВС и СБ хватает одного (правила #16, #17). */
 export function dayStopLimitForDayKey(dayKey: string): number {
   return weekdayLimitRule(dayKey) !== null ? WEEKDAY_SINGLE_LIMIT : DAILY_STOP_LOSS_LIMIT;
 }
@@ -243,7 +272,7 @@ export function dayStopLimitForDayKey(dayKey: string): number {
  * хочется — день заканчивает стоп, а не прибыль. Вместе с этим ушли правило #5
  * (два тейка за день), правило #6 (тейк ≥ 2R) и правило #3 (+3R за день).
  *
- * В ПН, ВТ и ПТ остаётся 1 (правило #16): в начале недели и перед выходными прибыль
+ * В ПН, ВТ и ВС остаётся 1 (правило #16): в начале недели и перед выходными прибыль
  * забирают сразу. В СБ (правило #17) тейки день НЕ закрывают — там жёстче только лимит
  * стопов.
  */
@@ -269,6 +298,40 @@ export function isStrongTakeProfit(resultR: number): boolean {
   return resultR >= STRONG_TP_MIN_R - STRONG_TP_TOLERANCE;
 }
 
+export type ClosedResult = { outcome: TradeOutcome; resultR: number; rrPreset: string | null };
+
+function isThursdayTake({ outcome, resultR, rrPreset }: ClosedResult): boolean {
+  return outcome === "tp" && [2, 3].some(target =>
+    (rrPreset === null || rrPreset === `1/${target}`) &&
+    resultR >= target - STRONG_TP_TOLERANCE && resultR <= target + STRONG_TP_TOLERANCE,
+  );
+}
+
+/** Закрытия текущего торгового дня по порядку, без статистических отметок. */
+export function evaluateThursdayTakes(
+  now: Date, dayKey: string, results: readonly ClosedResult[], config: RiskLimitsConfig,
+): Block | null {
+  if (weekdayOfDayKey(dayKey) !== 4 || results.length < 2) return null;
+  const previous = results.at(-2);
+  const last = results.at(-1);
+  if (!previous || !last || !isThursdayTake(previous)) return null;
+
+  // Только сделки №1 и №2. После явной отмены в админке не возвращаем старую пару.
+  if (results.length === 2 && last.outcome === "sl") {
+    return {
+      type: "daily_mixed_outcomes",
+      reason: "Первый тейк 2R или 3R, затем стоп — на сегодня всё",
+      until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
+    };
+  }
+  if (!isThursdayTake(last)) return null;
+  return {
+    type: "daily_take_profits",
+    reason: "Два тейка подряд по 2R или 3R — на сегодня достаточно",
+    until: getNextResetAt(now, config.resetHour, config.tzOffsetMinutes),
+  };
+}
+
 /**
  * Правило #24 (запрос пользователя от 07.12.2026): в дни «одного результата» (ПН и ВТ,
  * правило #16) первая закрытая сделка закрывает день, даже если она закрыта НЕ ПО ПЛАНУ —
@@ -288,7 +351,7 @@ export function evaluateWeekdayOffPlanCloseBlock(
   /** Ключ текущего торгового дня — от него считается правило дня недели. */
   dayKey: string,
 ): Block | null {
-  if (weekdayLimitRule(dayKey)?.takeClosesDay !== true) return null;
+  if (!weekdayLimitRule(dayKey)?.offPlanClosesDay) return null;
   if (firstTrade === null || !firstTrade.offPlan) return null;
   if (firstTrade.outcome === "tp" || firstTrade.outcome === "sl") return null;
   return {
@@ -298,17 +361,8 @@ export function evaluateWeekdayOffPlanCloseBlock(
   };
 }
 
-/**
- * Дни, в которые правило #22 не действует: только четверг. Исключение появилось
- * 05.12.2026 для четверга и субботы («в ЧТВ и в СБ доступно открыть ещё одну сделку,
- * даже если первая сделка в этот день была закрыта по тейку 2R»); 09.12.2026 суббота
- * вернулась под правило по просьбе пользователя — «в субботу если первая сделка закрыта
- * по тейку 2R стоп торговля на день». Четверг остаётся: он и так защищён от выходных за
- * серию (risk/streakDaysOff.ts) как день с лучшей статистикой тейков.
- *
- * Номера дней — как у Date#getUTCDay: 4 — чт.
- */
-const FIRST_STRONG_TP_FREE_WEEKDAYS = new Set([4]);
+// Среда и четверг по Date#getUTCDay. Выходные за серию считаются отдельно.
+const FIRST_STRONG_TP_FREE_WEEKDAYS = new Set([3, 4]);
 
 /**
  * Правило #22 (запрос пользователя от 18.11.2026): ПЕРВАЯ сделка дня закрыта тейком
@@ -318,10 +372,8 @@ const FIRST_STRONG_TP_FREE_WEEKDAYS = new Set([4]);
  * был у #6 и остался в статистике: isStrongTakeProfit, 2R с допуском на комиссии.
  * Смысл: начать день с полного тейка — лучший его финал, дальше можно не доказывать.
  *
- * С 05.12.2026 правило не действует в ЧТ (см. FIRST_STRONG_TP_FREE_WEEKDAYS; суббота была
- * исключением 05.12–08.12.2026): в четверг после полного тейка можно открыть ещё одну
- * сделку, остальные дневные правила в нём работают как обычно. В субботу день теперь
- * закрывает и полный тейк первой сделкой (#22), и любой стоп (#17).
+ * В СР и ЧТ тейк любого размера сам по себе день не закрывает.
+ * В СБ день закрывает полный тейк первой сделкой (#22) или любой стоп (#17).
  */
 export function evaluateFirstTradeStrongTpBlock(
   now: Date,
@@ -350,14 +402,9 @@ export function evaluateFirstTradeStrongTpBlock(
  * - **Воскресенье** (запрос пользователя от 22.11.2026). Отсечка 23.11.2026: выкат
  *   пришёлся на само воскресенье, и без неё правило закрыло бы остаток того дня задним
  *   числом — по стопу, сделанному до его появления (так уже было с правилами #20/#21).
- * - **Пятница** (запрос пользователя от 07.12.2026, вместе с возвращением пятницы в
- *   торговлю — см. DAY_OFF_WEEKDAYS). Отсечки по дате ей не нужно: правило выкачено в
- *   понедельник, до ближайшей пятницы ещё четыре дня, а дневные блокировки считаются по
- *   счётчикам текущего дня и задним числом не срабатывают.
  */
 const FIRST_STOP_CLOSES_DAY: Record<number, { inDay: string; sinceDay: string }> = {
   0: { inDay: "в воскресенье", sinceDay: "2026-11-23" },
-  5: { inDay: "в пятницу", sinceDay: "2026-12-07" },
 };
 
 /**
@@ -377,6 +424,8 @@ export function evaluateFirstStopClosesDayBlock(
 ): Block | null {
   const weekday = weekdayOfDayKey(dayKey);
   if (weekday === null) return null;
+  // Смена режима завершает старое правило первой сделки.
+  if (weekdayLimitRule(dayKey) || dayOffWeekdayName(dayKey)) return null;
   const rule = FIRST_STOP_CLOSES_DAY[weekday];
   if (!rule || dayKey < rule.sinceDay) return null;
   if (firstTrade === null || firstTrade.outcome !== "sl") return null;
@@ -413,7 +462,7 @@ export function isTpRatioAllowed(ratio: number | null, previousWasStop: boolean)
 /**
  * Дневные лимиты считаются по сумме результатов закрытых сделок дня (−2R) и по
  * счётчикам исходов (стопы, тейки). Порога на стороне прибыли больше нет: с 25.10.2026
- * прибыль день не закрывает (кроме ПН и ПТ, правило #16).
+ * прибыль день не закрывает (кроме ПН и ВС, правило #16).
  */
 
 /**
@@ -429,7 +478,7 @@ export function isTpRatioAllowed(ratio: number | null, previousWasStop: boolean)
  * 3. Укорочено до двух строк на iPhone: первый вариант этой же правки занимал четыре.
  */
 function dailyStopLossesReason(slCount: number, weekdayLabel: string | null): string {
-  // В ПН, ВТ, ПТ и СБ день закрывает один стоп — называем причину прямо, иначе текст
+  // В ПН, ВТ, ВС и СБ день закрывает один стоп — называем причину прямо, иначе текст
   // выглядел бы как обычная пауза после стопа, после которой можно торговать дальше.
   // Лимит стопов у всех этих дней общий; различаются они судьбой тейков (takeClosesDay).
   // Предлог уже внутри подписи («в субботу», «во вторник») — см. WeekdayLimitRule.inDay.
@@ -446,7 +495,7 @@ export function evaluateDailyLimitBlocks(
   config: RiskLimitsConfig,
   /**
    * Ключ торгового дня (risk/tradingDay.ts). Передан — учитываем правила дня недели:
-   * в ПН и ПТ день закрывает один стоп — и один тейк (#16), в СБ — один стоп (#17).
+   * в ПН и ВС день закрывает один стоп — и один тейк (#16), в СБ — один стоп (#17).
    */
   dayKey?: string,
 ): Block[] {
@@ -466,14 +515,21 @@ export function evaluateDailyLimitBlocks(
       until,
     });
   }
-  if (counters.slCount >= effectiveStopLimit) {
+  const weekday = dayKey ? weekdayOfDayKey(dayKey) : null;
+  const consecutiveOnly = weekday === 3 || weekday === 4;
+  const stopLimitReached = consecutiveOnly
+    ? counters.outcomes.at(-2) === "sl" && counters.outcomes.at(-1) === "sl"
+    : counters.slCount >= effectiveStopLimit;
+  if (stopLimitReached) {
     blocks.push({
       type: "daily_stop_losses",
-      reason: dailyStopLossesReason(counters.slCount, weekdayLabel),
+      reason: consecutiveOnly
+        ? "Два стопа подряд — на сегодня всё"
+        : dailyStopLossesReason(counters.slCount, weekdayLabel),
       until,
     });
   }
-  // Лимит тейков непустой только в ПН и ПТ (в СБ его нет), поэтому подпись дня тут есть.
+  // Лимит тейков непустой только в ПН и ВС (в СБ его нет), поэтому подпись дня тут есть.
   if (takeLimit !== null && counters.tpCount >= takeLimit) {
     blocks.push({
       type: "daily_take_profits",
@@ -481,7 +537,7 @@ export function evaluateDailyLimitBlocks(
       until,
     });
   }
-  if (counters.slCount >= 1 && counters.tpCount >= 1) {
+  if (!consecutiveOnly && counters.slCount >= 1 && counters.tpCount >= 1) {
     blocks.push({
       type: "daily_mixed_outcomes",
       reason: "Тейк и стоп за день — хватит",
@@ -499,12 +555,13 @@ export function evaluateDailyLimitBlocks(
  */
 export const VOLUNTARY_PAUSE_MINUTES = 120;
 
-export function buildVoluntaryPauseBlock(now: Date): Block {
+export function buildVoluntaryPauseBlock(now: Date, regret = false): Block {
+  const minutes = regret ? REGRET_PAUSE_MINUTES : VOLUNTARY_PAUSE_MINUTES;
   const hours = VOLUNTARY_PAUSE_MINUTES / 60;
   return {
     type: "voluntary_pause",
-    reason: `Бережём депозит — пауза ${hours} часа`,
-    until: new Date(now.getTime() + VOLUNTARY_PAUSE_MINUTES * 60_000),
+    reason: regret ? "Ты действуешь как профессиональный игрок в покер" : `Бережём депозит — пауза ${hours} часа`,
+    until: new Date(now.getTime() + minutes * 60_000),
   };
 }
 
@@ -542,16 +599,14 @@ export function buildSelfDayOffBlock(
 ): Block {
   const endOfToday = getNextResetAt(now, config.resetHour, config.tzOffsetMinutes);
   if (kind === "walk") {
-    return { type: "walk", reason: "Гуляем — на сегодня торговля закрыта", until: endOfToday };
+    return { type: "walk", reason: "Подсказка от интуиции — время немного побыть вне рынка.", until: endOfToday };
   }
-  if (isTradingDayEvening(now, config.resetHour, config.tzOffsetMinutes)) {
-    return {
-      type: "valerian",
-      reason: "Валерьянка — торговля закрыта на сегодня и завтра",
-      until: new Date(endOfToday.getTime() + DAY_MS),
-    };
-  }
-  return { type: "valerian", reason: "Валерьянка — на сегодня торговля закрыта", until: endOfToday };
+  const tomorrow = isTradingDayEvening(now, config.resetHour, config.tzOffsetMinutes);
+  return {
+    type: "valerian",
+    reason: "Прислушайся к себе. Сейчас твоё состояние важнее всего. Отдохни, расслабься. Рынок подождёт.",
+    until: tomorrow ? new Date(endOfToday.getTime() + DAY_MS) : endOfToday,
+  };
 }
 
 /**
