@@ -83,6 +83,24 @@ test("23 ноября 2026: подтверждённый итог +1R учиты
   assert.equal(dayOf(november([{ ...marked, statsExcluded: true }]), 23)?.r, null);
 });
 
+test("24 декабря 2026: подтверждённый итог −1R виден и без сделки этого дня", () => {
+  // Просьба пользователя от 31.12.2026: сделки 24.12 в приложении нет, а в календаре
+  // день должен быть −1R. Соседние дни считаются по сделкам как обычно.
+  const days = calendar([
+    trade({ day: "2026-12-23", resultR: 1 }),
+    trade({ day: "2026-12-30", resultR: -1 }),
+  ]);
+  assert.equal(dayOf(days, 24)?.r, -1);
+  assert.equal(dayOf(days, 24)?.trades, 0);
+  assert.equal(dayOf(days, 24)?.dayOff, false);
+  assert.equal(dayOf(days, 23)?.r, 1);
+  assert.equal(dayOf(days, 30)?.r, -1);
+  // В сумму месяца итог входит один раз.
+  assert.equal(days.reduce((sum, item) => sum + (item.r ?? 0), 0), -1);
+  // Даже если в тот день появится сделка, в календаре остаётся подтверждённый итог.
+  assert.equal(dayOf(calendar([trade({ day: "2026-12-24", resultR: 2 })]), 24)?.r, -1);
+});
+
 test("13 декабря: интуитивные закрытия сохраняют день с 0R независимо от отметки", () => {
   const day = "2026-12-13";
   for (const closeReason of ["manual", "external"]) {

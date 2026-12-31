@@ -178,6 +178,20 @@ export function calendarCheckDays(year: number, month: number): string[] {
 }
 
 /**
+ * Итоги дней, подтверждённые пользователем только для календаря (история, статистика и
+ * риск-план считают сделки как обычно).
+ *
+ * - 23.11.2026: +1R — сделка дня записана; итог подменяется, только если она учтена
+ *   (день без учтённых сделок остаётся пустым).
+ * - 24.12.2026: −1R (просьба пользователя от 31.12.2026) — сделки этого дня в приложении
+ *   нет, итог показывается и без неё. День с итогом торговый, серым не красится.
+ */
+const CONFIRMED_DAY_R: Record<string, { r: number; withoutTrades: boolean }> = {
+  "2026-11-23": { r: 1, withoutTrades: false },
+  "2026-12-24": { r: -1, withoutTrades: true },
+};
+
+/**
  * Календарь одного месяца: по дню на каждое число, по возрастанию. История сделок нужна
  * ВСЯ, а не только за месяц: серии #20/#21 идут сквозь дни, и выходной в первых числах
  * месяца мог быть назначен ещё в последних числах прошлого.
@@ -202,19 +216,21 @@ export function buildTradingCalendar(input: {
   for (let day = 1; day <= daysInMonth(input.year, input.month); day += 1) {
     const dayKey = toDayKey(input.year, input.month, day);
     const bucket = byDay.get(dayKey);
-    // Пользователь подтвердил итог 23.11.2026 только для календаря.
-    // Подменяем сумму один раз, сохраняя пустые дни и исключения из статистики.
+    // День, где все сделки исключены из статистики, — без суммы, как день без сделок.
     const total = bucket && bucket.trades > 0 ? roundStatsR(bucket.sumR) : null;
+    // Подтверждённый итог (CONFIRMED_DAY_R) подменяет сумму один раз.
+    const confirmed = CONFIRMED_DAY_R[dayKey];
+    const confirmedR =
+      confirmed && (total !== null || confirmed.withoutTrades) ? confirmed.r : null;
     days.push({
       dayKey,
       day,
       weekday: weekdayOfDayKey(dayKey) ?? 0,
-      // День, где все сделки исключены из статистики, — без суммы, как день без сделок.
-      r: dayKey === "2026-11-23" && total !== null ? 1 : total,
+      r: confirmedR ?? total,
       trades: bucket?.trades ?? 0,
-      dayOff: isDayOff(dayKey, bucket !== undefined, streakDayOffs) ||
+      dayOff: confirmedR === null && (isDayOff(dayKey, bucket !== undefined, streakDayOffs) ||
         (!bucket && dayKey <= input.todayKey && isTuesdayOff(dayKey, winningDays)) ||
-        (!bucket && !!input.losingDays && isSundayOff(dayKey, input.losingDays)),
+        (!bucket && !!input.losingDays && isSundayOff(dayKey, input.losingDays))),
       future: dayKey > input.todayKey,
     });
   }
