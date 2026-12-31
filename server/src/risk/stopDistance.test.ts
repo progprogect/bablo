@@ -146,34 +146,42 @@ test("stopDistanceRejectMessage: обе формулировки", () => {
   );
 });
 
-// --- Сборка границ: минимум у каждого актива свой (правка 14.11.2026) ---
+// --- Сборка границ: минимум (14.11.2026) и максимум (31.12.2026) у каждого актива свои ---
 
-test("stopDistanceLimitsFrom: минимум берётся у актива, максимум и тумблер — из настроек", () => {
-  const limits = stopDistanceLimitsFrom(
-    { stopDistanceCheckEnabled: true, maxStopDistancePct: 3 },
-    0.7,
-  );
+test("stopDistanceLimitsFrom: минимум и максимум берутся у актива, тумблер — из настроек", () => {
+  const limits = stopDistanceLimitsFrom({ stopDistanceCheckEnabled: true }, 0.7, 3);
   assert.deepEqual(limits, { enabled: true, minPct: 0.7, maxPct: 3 });
 });
 
-test("stopDistanceLimitsFrom: у актива нет минимума — снизу без ограничения", () => {
-  const limits = stopDistanceLimitsFrom(
-    { stopDistanceCheckEnabled: true, maxStopDistancePct: null },
-    null,
-  );
+test("stopDistanceLimitsFrom: у актива нет границ — без ограничений с обеих сторон", () => {
+  const limits = stopDistanceLimitsFrom({ stopDistanceCheckEnabled: true }, null, null);
   assert.deepEqual(limits, { enabled: true, minPct: null, maxPct: null });
+});
+
+test("максимумы активов: стоп дальше своего максимума режется, у соседнего актива — нет", () => {
+  // Одна и та же сделка (стоп в 2.5% от входа): для TAO (максимум 3%) проходит,
+  // для WLD (максимум 2%) — слишком далеко.
+  const settings = { stopDistanceCheckEnabled: true };
+  const trade = { side: "long" as const, entryPrice: 100, slPrice: 97.5 };
+
+  const tao = checkStopDistance({ ...trade, limits: stopDistanceLimitsFrom(settings, 0.55, 3) });
+  assert.equal(tao.status, "ok");
+
+  const wld = checkStopDistance({ ...trade, limits: stopDistanceLimitsFrom(settings, 0.7, 2) });
+  assert.equal(wld.status, "too_far");
+  assert.ok(wld.status === "too_far" && wld.limitPct === 2);
 });
 
 test("минимумы активов: стоп ближе своего минимума режется, у соседнего актива — нет", () => {
   // Одна и та же сделка (стоп в 0.6% от входа): для TIA (минимум 0.5%) проходит,
   // для WLD (минимум 0.7%) — слишком близко.
-  const settings = { stopDistanceCheckEnabled: true, maxStopDistancePct: null };
+  const settings = { stopDistanceCheckEnabled: true };
   const trade = { side: "long" as const, entryPrice: 100, slPrice: 99.4 };
 
-  const tia = checkStopDistance({ ...trade, limits: stopDistanceLimitsFrom(settings, 0.5) });
+  const tia = checkStopDistance({ ...trade, limits: stopDistanceLimitsFrom(settings, 0.5, null) });
   assert.equal(tia.status, "ok");
 
-  const wld = checkStopDistance({ ...trade, limits: stopDistanceLimitsFrom(settings, 0.7) });
+  const wld = checkStopDistance({ ...trade, limits: stopDistanceLimitsFrom(settings, 0.7, null) });
   assert.equal(wld.status, "too_close");
   assert.ok(wld.status === "too_close" && wld.limitPct === 0.7);
 });

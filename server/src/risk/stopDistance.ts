@@ -21,25 +21,25 @@ export type StopDistanceLimits = {
 };
 
 /**
- * Границы проверки: тумблер и максимум — общие из настроек риск-плана, минимум — свой у
- * каждого актива (запрос пользователя от 14.11.2026; до этого минимум тоже был общим и
- * жил в `minStopDistancePct`, который остался в настройках как неиспользуемое наследие).
+ * Границы проверки: тумблер — общий из настроек риск-плана, минимум и максимум — свои у
+ * каждого актива (минимум — запрос пользователя от 14.11.2026, максимум — от 31.12.2026).
+ * Прежние общие `minStopDistancePct` и `maxStopDistancePct` остались в настройках как
+ * неиспользуемое наследие: максимум перенесён в активы миграцией 0036.
  *
  * Параметр структурный, а не `RiskSettings`: модуль остаётся чистым и не тянет за собой
  * слой репозиториев.
  */
 export function stopDistanceLimitsFrom(
-  settings: {
-    stopDistanceCheckEnabled: boolean;
-    maxStopDistancePct: number | null;
-  },
+  settings: { stopDistanceCheckEnabled: boolean },
   /** `asset.minStopPct` открываемого актива; null — у актива нет ограничения снизу. */
   assetMinPct: number | null,
+  /** `asset.maxStopPct` открываемого актива; null — у актива нет ограничения сверху. */
+  assetMaxPct: number | null,
 ): StopDistanceLimits {
   return {
     enabled: settings.stopDistanceCheckEnabled,
     minPct: assetMinPct,
-    maxPct: settings.maxStopDistancePct,
+    maxPct: assetMaxPct,
   };
 }
 

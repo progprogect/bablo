@@ -32,27 +32,32 @@ function parsePctField(draft: string): { ok: true; value: number | null } | { ok
 }
 
 function pctLabel(value: number | null): string {
-  return value !== null ? `${formatPct(value)}%` : "не задан";
+  // В узкой колонке «мин»/«макс» знак % уже в заголовке; пустое значение — прочерк.
+  return value !== null ? formatPct(value) : "—";
 }
 
+type Drafts = Record<number, { min: string; max: string }>;
+
+const FIELD_CLASS =
+  "w-16 rounded-lg border border-line bg-card px-1.5 py-1 text-center text-sm text-ink outline-none focus:border-accent disabled:opacity-50";
+
 /**
- * Расстояние между ценой входа и стопом (правило пользователя от 18.10.2026; минимумы
- * по активам — с 14.11.2026). Проверка живёт на сервере (`server/src/risk/stopDistance.ts`
- * и `trades/service.ts`): минимум берётся у открываемого актива, максимум и тумблер —
- * общие из настроек риск-плана.
+ * Расстояние между ценой входа и стопом (правило пользователя от 18.10.2026). Минимум —
+ * свой у каждого актива с 14.11.2026, максимум — тоже свой с 31.12.2026 (просьба
+ * пользователя; до этого он был один на все активы, миграция 0036 перенесла его значение
+ * в каждый актив). Проверка живёт на сервере (`server/src/risk/stopDistance.ts` и
+ * `trades/service.ts`): обе границы берутся у открываемого актива, тумблер — общий из
+ * настроек риск-плана.
  *
- * Устройство повторяет карточку «Плечо активов» (просьба пользователя от 14.11.2026):
- * строки по активам, «Редактировать» → поля → «Сохранить», до «Сохранить» на сервер не
- * уходит ничего. Строка «Максимум» одна на все активы — она сохраняется в risk-settings,
- * а не в актив. Тумблер в шапке включает и выключает проверку сразу, не трогая числа:
- * выключить правило на время — обычная операция, и вводить границы заново после этого
- * не нужно.
+ * Устройство повторяет карточку «Плечо активов»: строки по активам, «Редактировать» →
+ * поля → «Сохранить», до «Сохранить» на сервер не уходит ничего. Тумблер в шапке
+ * включает и выключает проверку сразу, не трогая числа: выключить правило на время —
+ * обычная операция, и вводить границы заново после этого не нужно.
  */
 export function StopDistanceCard() {
   const [assets, setAssets] = useState<Asset[] | null>(null);
   const [settings, setSettings] = useState<RiskSettings | null>(null);
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const [maxDraft, setMaxDraft] = useState("");
+  const [drafts, setDrafts] = useState<Drafts>({});
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -90,13 +95,18 @@ export function StopDistanceCard() {
   }
 
   function startEdit() {
-    if (!assets || !settings) return;
+    if (!assets) return;
     setDrafts(
       Object.fromEntries(
-        assets.map((asset) => [asset.id, asset.minStopPct === null ? "" : String(asset.minStopPct)]),
+        assets.map((asset) => [
+          asset.id,
+          {
+            min: asset.minStopPct === null ? "" : String(asset.minStopPct),
+            max: asset.maxStopPct === null ? "" : String(asset.maxStopPct),
+          },
+        ]),
       ),
     );
-    setMaxDraft(settings.maxStopDistancePct === null ? "" : String(settings.maxStopDistancePct));
     setIsEditing(true);
     setJustSaved(false);
     setError(null);
@@ -108,40 +118,54 @@ export function StopDistanceCard() {
     setError(null);
   }
 
+  function setDraft(id: number, field: "min" | "max", value: string) {
+    setDrafts((current) => ({
+      ...current,
+      [id]: { min: current[id]?.min ?? "", max: current[id]?.max ?? "", [field]: value },
+    }));
+  }
+
   async function handleSave() {
-    if (!assets || !settings) return;
+    if (!assets) return;
 
     // Сначала проверяем ВСЕ поля и только потом отправляем хоть одно: иначе при опечатке
     // в последнем активе первые уже уехали бы на сервер, а экран остался бы в правке.
-    const invalid = assets.filter((asset) => !parsePctField(drafts[asset.id] ?? "").ok);
-    const max = parsePctField(maxDraft);
-    if (invalid.length > 0 || !max.ok) {
-      const names = [
-        ...invalid.map((asset) => displayName(asset.symbol)),
-        ...(max.ok ? [] : ["Максимум"]),
-      ];
-      setError(`Процент — число от ${formatPct(MIN_PCT)} до ${MAX_PCT} (пустое поле — без ограничения). Проверьте: ${names.join(", ")}`);
+    const parsed = assets.map((asset) => ({
+      asset,
+      min: parsePctField(drafts[asset.id]?.min ?? ""),
+      max: parsePctField(drafts[asset.id]?.max ?? ""),
+    }));
+    const invalid = parsed.filter((row) => !row.min.ok || !row.max.ok);
+    if (invalid.length > 0) {
+      setError(
+        `Процент — число от ${formatPct(MIN_PCT)} до ${MAX_PCT} (пустое поле — без ограничения). Проверьте: ${invalid
+          .map((row) => displayName(row.asset.symbol))
+          .join(", ")}`,
+      );
       return;
     }
-    const tooBigMin = assets.filter((asset) => {
-      const min = parsePctField(drafts[asset.id] ?? "");
-      return min.ok && min.value !== null && max.value !== null && min.value > max.value;
-    });
-    if (tooBigMin.length > 0) {
+    const minAboveMax = parsed.filter(
+      (row) =>
+        row.min.ok && row.max.ok && row.min.value !== null && row.max.value !== null &&
+        row.min.value > row.max.value,
+    );
+    if (minAboveMax.length > 0) {
       setError(
-        `Минимум не может быть больше максимума. Проверьте: ${tooBigMin
-          .map((asset) => displayName(asset.symbol))
+        `Минимум не может быть больше максимума. Проверьте: ${minAboveMax
+          .map((row) => displayName(row.asset.symbol))
           .join(", ")}`,
       );
       return;
     }
 
-    const changedAssets = assets.filter((asset) => {
-      const min = parsePctField(drafts[asset.id] ?? "");
-      return min.ok && min.value !== asset.minStopPct;
+    const changed = parsed.flatMap((row) => {
+      if (!row.min.ok || !row.max.ok) return [];
+      const patch: { minStopPct?: number | null; maxStopPct?: number | null } = {};
+      if (row.min.value !== row.asset.minStopPct) patch.minStopPct = row.min.value;
+      if (row.max.value !== row.asset.maxStopPct) patch.maxStopPct = row.max.value;
+      return Object.keys(patch).length > 0 ? [{ asset: row.asset, patch }] : [];
     });
-    const maxChanged = max.value !== settings.maxStopDistancePct;
-    if (changedAssets.length === 0 && !maxChanged) {
+    if (changed.length === 0) {
       setIsEditing(false);
       setDrafts({});
       return;
@@ -151,28 +175,20 @@ export function StopDistanceCard() {
     setError(null);
     const failed: string[] = [];
     // Последовательно, а не Promise.all: активов единицы, зато при отказе видно, что
-    // именно сохранилось, и повторная отправка не уходит пачкой.
-    for (const asset of changedAssets) {
-      const min = parsePctField(drafts[asset.id] ?? "");
-      if (!min.ok) continue;
+    // именно сохранилось, и повторная отправка не уходит пачкой. Минимум и максимум
+    // актива уходят одним запросом — сервер сверяет их друг с другом.
+    for (const { asset, patch } of changed) {
       try {
-        const updated = await updateAssetRequest(asset.id, { minStopPct: min.value });
+        const updated = await updateAssetRequest(asset.id, patch);
         setAssets((current) => current?.map((a) => (a.id === asset.id ? updated : a)) ?? null);
       } catch {
         failed.push(displayName(asset.symbol));
       }
     }
-    if (maxChanged) {
-      try {
-        setSettings(await updateRiskSettingsRequest({ maxStopDistancePct: max.value }));
-      } catch {
-        failed.push("Максимум");
-      }
-    }
     setIsSaving(false);
 
     if (failed.length > 0) {
-      // Остаёмся в правке: поля неудавшихся значений всё ещё содержат то, что хотели
+      // Остаёмся в правке: поля неудавшихся активов всё ещё содержат то, что хотели
       // сохранить, и «Сохранить» можно нажать ещё раз, не набирая заново. Сохранённые
       // к этому моменту уже не считаются изменёнными — повторно они не уйдут.
       setError(`Не удалось сохранить: ${failed.join(", ")}. Попробуйте ещё раз.`);
@@ -222,76 +238,71 @@ export function StopDistanceCard() {
       {loaded && (
         <>
           <ul className="flex flex-col gap-1.5">
-            {assets.map((asset) => (
-              <li key={asset.id} className="flex items-center gap-2 rounded-xl bg-surface px-3 py-2">
-                <span className="flex-1 truncate text-sm text-ink">
-                  {displayName(asset.symbol)}
-                  {!asset.isActive && (
-                    <span className="ml-1.5 text-[11px] text-slate-400">выключен</span>
-                  )}
-                </span>
-                {isEditing ? (
-                  <>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      min={MIN_PCT}
-                      max={MAX_PCT}
-                      placeholder="—"
-                      value={drafts[asset.id] ?? ""}
-                      onChange={(event) =>
-                        setDrafts((current) => ({ ...current, [asset.id]: event.target.value }))
-                      }
-                      disabled={isSaving}
-                      aria-label={`Минимум расстояния до стопа ${displayName(asset.symbol)}, %`}
-                      className="w-20 rounded-lg border border-line bg-card px-2 py-1 text-center text-sm text-ink outline-none focus:border-accent disabled:opacity-50"
-                    />
-                    <span className="text-xs text-slate-500">%</span>
-                  </>
-                ) : (
-                  <span
-                    className={`text-sm tabular-nums ${
-                      asset.minStopPct !== null ? "text-ink" : "text-slate-400"
-                    }`}
-                  >
-                    {pctLabel(asset.minStopPct)}
-                  </span>
-                )}
-              </li>
-            ))}
-
-            {/* Максимум один на все активы: он ловит явно ошибочный, слишком далёкий стоп,
-                и по активам его различать незачем. Хранится в risk-settings. */}
-            <li className="flex items-center gap-2 rounded-xl bg-surface px-3 py-2">
-              <span className="flex-1 truncate text-xs text-slate-500">Максимум — все активы</span>
-              {isEditing ? (
-                <>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min={MIN_PCT}
-                    max={MAX_PCT}
-                    placeholder="—"
-                    value={maxDraft}
-                    onChange={(event) => setMaxDraft(event.target.value)}
-                    disabled={isSaving}
-                    aria-label="Максимальное расстояние до стопа, %"
-                    className="w-20 rounded-lg border border-line bg-card px-2 py-1 text-center text-sm text-ink outline-none focus:border-accent disabled:opacity-50"
-                  />
-                  <span className="text-xs text-slate-500">%</span>
-                </>
-              ) : (
-                <span
-                  className={`text-sm tabular-nums ${
-                    settings.maxStopDistancePct !== null ? "text-ink" : "text-slate-400"
-                  }`}
-                >
-                  {pctLabel(settings.maxStopDistancePct)}
-                </span>
-              )}
+            <li className="flex items-center gap-2 px-3 text-[11px] text-slate-400">
+              <span className="flex-1" />
+              <span className="w-16 text-center">мин, %</span>
+              <span className="w-16 text-center">макс, %</span>
             </li>
+            {assets.map((asset) => {
+              const name = displayName(asset.symbol);
+              return (
+                <li key={asset.id} className="flex items-center gap-2 rounded-xl bg-surface px-3 py-2">
+                  <span className="flex-1 truncate text-sm text-ink">
+                    {name}
+                    {!asset.isActive && (
+                      <span className="ml-1.5 text-[11px] text-slate-400">выключен</span>
+                    )}
+                  </span>
+                  {isEditing ? (
+                    <>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min={MIN_PCT}
+                        max={MAX_PCT}
+                        placeholder="—"
+                        value={drafts[asset.id]?.min ?? ""}
+                        onChange={(event) => setDraft(asset.id, "min", event.target.value)}
+                        disabled={isSaving}
+                        aria-label={`Минимум расстояния до стопа ${name}, %`}
+                        className={FIELD_CLASS}
+                      />
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min={MIN_PCT}
+                        max={MAX_PCT}
+                        placeholder="—"
+                        value={drafts[asset.id]?.max ?? ""}
+                        onChange={(event) => setDraft(asset.id, "max", event.target.value)}
+                        disabled={isSaving}
+                        aria-label={`Максимум расстояния до стопа ${name}, %`}
+                        className={FIELD_CLASS}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        className={`w-16 text-center text-sm tabular-nums ${
+                          asset.minStopPct !== null ? "text-ink" : "text-slate-400"
+                        }`}
+                      >
+                        {pctLabel(asset.minStopPct)}
+                      </span>
+                      <span
+                        className={`w-16 text-center text-sm tabular-nums ${
+                          asset.maxStopPct !== null ? "text-ink" : "text-slate-400"
+                        }`}
+                      >
+                        {pctLabel(asset.maxStopPct)}
+                      </span>
+                    </>
+                  )}
+                </li>
+              );
+            })}
           </ul>
 
           {isEditing ? (
@@ -302,8 +313,8 @@ export function StopDistanceCard() {
             </p>
           ) : (
             <p className="text-[11px] text-slate-400">
-              Числа — минимум для каждого актива: стоп не ближе этого процента от входа.
-              Применяется к новым сделкам, открытую позицию не трогает.
+              У каждого актива свои границы: стоп не ближе минимума и не дальше максимума от
+              входа. Применяется к новым сделкам, открытую позицию не трогает.
             </p>
           )}
 

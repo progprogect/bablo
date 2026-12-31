@@ -397,6 +397,8 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     const asset = await createAsset({
       symbol,
       leverage,
+      minStopPct: parseStopPct(request.body?.minStopPct) ?? null,
+      maxStopPct: parseStopPct(request.body?.maxStopPct) ?? null,
       sortOrder: request.body?.sortOrder,
       isActive: request.body?.isActive,
     });
@@ -443,6 +445,32 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
             return;
           }
           patch.minStopPct = pct;
+        }
+      }
+      if (request.body?.maxStopPct !== undefined) {
+        // null — осознанное «без ограничения сверху» для этого актива.
+        if (request.body.maxStopPct === null) {
+          patch.maxStopPct = null;
+        } else {
+          const pct = parseStopPct(request.body.maxStopPct);
+          if (pct === null) {
+            reply
+              .code(400)
+              .send({ error: `maxStopPct должен быть числом от ${MIN_STOP_PCT} до ${MAX_STOP_PCT} либо null` });
+            return;
+          }
+          patch.maxStopPct = pct;
+        }
+      }
+      if (patch.minStopPct !== undefined || patch.maxStopPct !== undefined) {
+        // Минимум не больше максимума — по итоговым значениям актива, а не только по
+        // присланным: можно прислать одно из двух.
+        const current = (await listAssets()).find((asset) => asset.id === id);
+        const min = patch.minStopPct !== undefined ? patch.minStopPct : (current?.minStopPct ?? null);
+        const max = patch.maxStopPct !== undefined ? patch.maxStopPct : (current?.maxStopPct ?? null);
+        if (min !== null && max !== null && min > max) {
+          reply.code(400).send({ error: "Минимум расстояния до стопа не может быть больше максимума" });
+          return;
         }
       }
       if (request.body?.sortOrder !== undefined) {

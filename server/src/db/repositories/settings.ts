@@ -98,7 +98,10 @@ export type RiskSettings = {
    * читались без сюрпризов.
    */
   minStopDistancePct: number | null;
-  /** Максимальный допустимый разрыв в % от цены входа; null — без ограничения сверху. */
+  /**
+   * @deprecated С 31.12.2026 максимум у каждого актива свой (`assets.maxStopPct`, значение
+   * перенесено миграцией 0036) и это поле в проверках не участвует.
+   */
   maxStopDistancePct: number | null;
 };
 
