@@ -42,3 +42,20 @@ test("Блок WLD определяется торговым днём незав
   assert.deepEqual(blocked("2026-12-30T03:59Z"), ["WLD-USDT"]);
   assert.deepEqual(blocked("2026-12-30T04:00Z"), []);
 });
+
+test("WLD закрыт каждое воскресенье: кнопка неактивна весь торговый день", () => {
+  // Просьба пользователя от 02.01.2027. 03.01.2027 и 10.01.2027 — воскресенья; торговый
+  // день воскресенья — с 07:00 МСК воскресенья (04:00 UTC) до 07:00 понедельника.
+  const blocked = (iso: string) => disabledSymbols(getTradingDayKey(new Date(iso), 7, 180));
+  assert.deepEqual(blocked("2027-01-03T03:59Z"), []); // ещё торговая суббота
+  assert.deepEqual(blocked("2027-01-03T04:00Z"), ["WLD-USDT"]);
+  assert.deepEqual(blocked("2027-01-03T20:00Z"), ["WLD-USDT"]);
+  assert.deepEqual(blocked("2027-01-04T03:59Z"), ["WLD-USDT"]); // ночь — всё ещё воскресенье
+  assert.deepEqual(blocked("2027-01-04T04:00Z"), []); // понедельник
+  assert.deepEqual(disabledSymbols("2027-01-10"), ["WLD-USDT"]);
+  // Остальные дни, кроме вторника, WLD открыт.
+  for (const day of ["2027-01-02", "2027-01-04", "2027-01-06", "2027-01-07", "2027-01-08"]) {
+    assert.deepEqual(disabledSymbols(day), [], day);
+  }
+  assert.deepEqual(disabledSymbols("2027-01-05"), ["WLD-USDT"]); // вторник — как и было
+});

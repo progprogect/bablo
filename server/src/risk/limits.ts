@@ -160,8 +160,14 @@ export function isTuesdayOff(dayKey: string, winningDays: ReadonlySet<string>): 
   return monday !== null && !winningDays.has(monday);
 }
 
+/**
+ * Активы, закрытые для входа в этот торговый день: WLD — каждый вторник (с 29.12.2026) и
+ * каждое воскресенье (просьба пользователя от 02.01.2027). Кнопка актива на главном просто
+ * становится неактивной — без уведомлений и напоминаний (так просила пользователь), а
+ * сервер не даёт открыть сделку по нему (checkCanOpenTrade). День — торговый, с 07:00.
+ */
 export function disabledSymbols(dayKey: string): string[] {
-  return mondayForTuesday(dayKey) ? ["WLD-USDT"] : [];
+  return mondayForTuesday(dayKey) || weekdayOfDayKey(dayKey) === 0 ? ["WLD-USDT"] : [];
 }
 
 // Считаем по закрытию, как остальные дневные лимиты, включая безубыток.
