@@ -28,6 +28,8 @@ import {
 import { withdrawalBlockReason } from "./withdrawals.js";
 import {
   disabledSymbols,
+  displaySymbol,
+  weekdayOfDayKey,
   evaluateAssetSlBlocks,
   evaluateCooldownBlock,
   evaluateDailyLimitBlocks,
@@ -233,7 +235,8 @@ export async function checkCanOpenTrade(
   const { locks, settings } = await resolveLocks(now);
   const dayKey = getTradingDayKey(now, settings.resetHour, settings.tzOffsetMinutes);
   if (disabledSymbols(dayKey).includes(symbol)) {
-    throw new RiskBlockedError("Во вторник WLD недоступен для открытия сделок.");
+    const inDay = weekdayOfDayKey(dayKey) === 0 ? "В воскресенье" : "Во вторник";
+    throw new RiskBlockedError(`${inDay} ${displaySymbol(symbol)} недоступен для открытия сделок.`);
   }
   const effective = pickEffectiveBlock(locks);
   if (effective) {
